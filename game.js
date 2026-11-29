@@ -1363,6 +1363,24 @@ function drawAvatar(avatar, s) {
   ctx.shadowBlur = 0;
 }
 
+// A gold arrow pointing down that bobs up and down. (x, y) is its middle.
+function drawBouncingArrow(x, y) {
+  const bob = Math.sin(performance.now() / 180) * 5;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.fillStyle = COLORS.coin;
+  ctx.shadowColor = COLORS.coin;
+  ctx.shadowBlur = 10;
+  ctx.fillRect(-3, -12, 6, 12);   // the shaft
+  ctx.beginPath();                 // the head
+  ctx.moveTo(-9, 0);
+  ctx.lineTo(9, 0);
+  ctx.lineTo(0, 11);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawAvatarPanel() {
   const p = AVATAR_PANEL;
   const cells = avatarCells();
@@ -1377,8 +1395,12 @@ function drawAvatarPanel() {
   ctx.fill();
   ctx.stroke();
 
-  text("Avatar", p.x + p.w / 2, p.y + 16, 17, COLORS.text);
-  text(`${AVATARS[avatarIndex].name}   ← →`, p.x + p.w / 2, p.y + 34, 13, "rgba(255,255,255,0.6)");
+  // "Pick your avatar" above the panel, with a bouncing arrow pointing down at the avatars
+  text("Pick your avatar", p.x + 2, p.y - 18, 16, COLORS.coin, "left");
+  drawBouncingArrow(p.x + 156, p.y - 18);
+
+  text(AVATARS[avatarIndex].name, p.x + p.w / 2, p.y + 16, 17, COLORS.text);
+  text("← → to change", p.x + p.w / 2, p.y + 34, 12, "rgba(255,255,255,0.55)");
 
   for (const c of cells) {
     const chosen = c.index === avatarIndex;
