@@ -31,8 +31,10 @@ On the menu, the **Avatar** panel on the left lets you pick who you play as: the
 The **Strength** meter under your hearts shows how strong you are, up to 10.
 
 - **Coins add strength:** every coin you grab gives you +1.
-- **Red enemies take strength:** bumping into one costs 1 strength and smashes it, so you don't lose a life. With no strength left, it costs a life instead.
-- **Purple hunter arrows take strength too:** they cost a life *and* 1 strength. Lasers and spinners cost a life.
+- **3 strength or more = shield on.** A red enemy or purple arrow that hits you gets smashed. It costs 1 strength, but you keep your life.
+- **Less than 3 strength = shield off.** A red enemy or purple arrow costs a life *and* 1 strength.
+- **Lasers and spinners** always cost a life.
+- A white line on the meter marks the 3-strength point, and the meter says **SHIELD ON** when you have it.
 - **Completing levels makes you start stronger:** you start level 2 with 1 strength, and one more every 3 levels after that.
 - Strength doesn't refill by itself. Grab coins to build it back up.
 
@@ -97,7 +99,7 @@ In Endless Chaos (and some levels in the Chaos Core world), every 10 seconds one
 
 Open `game.js` in any text editor. At the top you'll find:
 
-- **`SETTINGS`**: speed, lives, how often chaos happens, points, how fast you gain and refill strength, and more.
+- **`SETTINGS`**: speed, lives, how often chaos happens, points, strength (how much coins give, how much hits take, and how much you need for a shield), and more.
 - **`COLORS`**: the colors of everything on screen.
 - **`AVATARS`**: the avatars on the menu. Copy a line and change the name and emoji to add another animal.
 - **`SOUNDS`**: the volume and the beeps for starting, coins, getting hit, hugging a friend, chaos, finishing a level and game over. Each sound is a list of notes (pitch and length), so you can make up your own tunes.

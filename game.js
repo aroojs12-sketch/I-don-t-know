@@ -26,6 +26,7 @@ const SETTINGS = {
   maxStrength: 10,         // the most strength you can have
   coinStrength: 1,         // strength you gain from each coin
   hitStrength: 1,          // strength you lose when a red enemy or purple arrow hits you
+  shieldStrength: 3,       // with at least this much strength, enemies and arrows can't take a life
 };
 
 // ============ COLORS — change the look! ============
@@ -864,15 +865,11 @@ function updateEnemies(dt) {
         burst(e.x, e.y, COLORS.friend);
         enemies.splice(i, 1);
         playSound("friend");
-      } else if (invincible <= 0 && strength >= 1) {
-        // Strong enough: smash the red enemy instead of getting hurt, but it costs strength.
-        // (Purple hunter arrows, lasers and spinners still hurt, no matter how strong you are.)
-        strength = Math.max(0, strength - SETTINGS.hitStrength);
-        shake = 0.12;
-        burst(e.x, e.y, COLORS.strength, 22);
+      } else if (shielded()) {
+        smash(e);
         enemies.splice(i, 1);
-        playSound("smash");
       } else if (hurtPlayer()) {
+        loseStrength();
         enemies.splice(i, 1);
         if (state !== "play") return;
       }
@@ -905,13 +902,33 @@ function updateHunters(dt) {
     h.y += h.vy * dt;
     if (walls.length) bounceOffWalls(h);
 
-    if (Math.hypot(h.x - player.x, h.y - player.y) < h.r + half && hurtPlayer()) {
-      // Arrows cost a life AND strength
-      strength = Math.max(0, strength - SETTINGS.hitStrength);
-      hunters.splice(i, 1);
-      if (state !== "play") return;
+    if (Math.hypot(h.x - player.x, h.y - player.y) < h.r + half) {
+      if (shielded()) {
+        smash(h);
+        hunters.splice(i, 1);
+      } else if (hurtPlayer()) {
+        loseStrength();
+        hunters.splice(i, 1);
+        if (state !== "play") return;
+      }
     }
   }
+}
+
+// ---------- Strength ----------
+// With enough strength, red enemies and purple arrows get smashed instead of taking a life.
+// Every hit from them costs strength either way. Lasers and spinners always take a life.
+function shielded() {
+  return invincible <= 0 && strength >= SETTINGS.shieldStrength;
+}
+function loseStrength() {
+  strength = Math.max(0, strength - SETTINGS.hitStrength);
+}
+function smash(foe) {
+  loseStrength();
+  shake = 0.12;
+  burst(foe.x, foe.y, COLORS.strength, 22);
+  playSound("smash");
 }
 
 // Is point (px, py) within dist of the line from (x1, y1) to (x2, y2)?
@@ -1436,7 +1453,7 @@ function drawLevelHUD() {
   drawSoundHint();
 }
 
-// 10 boxes: each solid box is 1 strength (1 red enemy you can smash)
+// 10 boxes: each solid box is 1 strength. A white line marks where the shield turns on.
 function drawStrengthMeter(x, y) {
   text("Strength", x, y, 13, COLORS.strength, "left");
   const bx = x + 66, size = 11, gap = 4;
@@ -1449,6 +1466,17 @@ function drawStrengthMeter(x, y) {
     ctx.strokeStyle = i < Math.floor(strength) ? COLORS.strength : "rgba(255,183,3,0.35)";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(px, py, size, size);
+  }
+  // The shield line, after box number 3
+  const lineX = bx + SETTINGS.shieldStrength * (size + gap) - gap / 2;
+  ctx.fillStyle = "rgba(255,255,255,0.8)";
+  ctx.fillRect(lineX - 1, y - size / 2 - 3, 2, size + 6);
+
+  const endX = bx + SETTINGS.maxStrength * (size + gap) + 6;
+  if (strength >= SETTINGS.shieldStrength) {
+    text("SHIELD ON", endX, y, 12, COLORS.strength, "left");
+  } else {
+    text(`Shield off: need ${SETTINGS.shieldStrength}`, endX, y, 12, "rgba(255,255,255,0.5)", "left");
   }
 }
 
