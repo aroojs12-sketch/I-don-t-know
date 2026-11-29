@@ -28,11 +28,13 @@ On the menu, the **Avatar** panel on the left lets you pick who you play as: the
 
 ### Strength
 
-The more levels you complete, the stronger you get. The **Strength** meter under your hearts shows how strong you are, up to 10. You get your first point after level 1, and one more every 3 levels after that.
+The **Strength** meter under your hearts shows how strong you are, up to 10.
 
-- Bumping into a **red enemy** uses 1 strength point and smashes it, so you don't lose a life.
-- **Purple hunter arrows always hurt you**, however strong you are. Lasers and spinners do too.
-- Used points slowly refill during the level (1 point every 6 seconds), and the meter starts full every level.
+- **Coins add strength:** every coin you grab gives you +1.
+- **Red enemies take strength:** bumping into one costs 1 strength and smashes it, so you don't lose a life. With no strength left, it costs a life instead.
+- **Purple hunter arrows take strength too:** they cost a life *and* 1 strength. Lasers and spinners cost a life.
+- **Completing levels makes you start stronger:** you start level 2 with 1 strength, and one more every 3 levels after that.
+- Strength doesn't refill by itself. Grab coins to build it back up.
 
 Levels mode has things you won't find in Endless Chaos:
 
