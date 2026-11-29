@@ -1273,6 +1273,7 @@ function draw() {
 
   ctx.restore();
 
+  drawPortalLabel();
   if (inLevels()) drawLevelHUD(); else drawHUD();
   drawBanner();
   if (state === "play") {
@@ -1351,32 +1352,85 @@ function drawSpinners() {
   ctx.lineCap = "butt";
 }
 
+// The portal: a glowing green hole. Dim until you've collected every gem.
 function drawExit() {
   if (!exit) return;
   const open = gems.length === 0;
   const t = performance.now() / 1000;
+  const r = 28;
+  const pulse = 1 + Math.sin(t * 4) * 0.08;
+
   ctx.save();
   ctx.translate(exit.x, exit.y);
-  ctx.lineWidth = 5;
-  if (open) {
-    ctx.strokeStyle = COLORS.portal;
-    ctx.shadowColor = COLORS.portal;
-    ctx.shadowBlur = 22;
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.arc(0, 0, 26 - i * 7, t * (3 + i) + i, t * (3 + i) + i + Math.PI * 1.4);
-      ctx.stroke();
-    }
-  } else {
-    ctx.strokeStyle = "rgba(255,255,255,0.3)";
-    ctx.setLineDash([6, 6]);
+  ctx.globalAlpha = open ? 1 : 0.4;
+
+  // Green glow around the hole
+  ctx.globalCompositeOperation = "lighter";
+  const glow = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, r * 2.3 * pulse);
+  glow.addColorStop(0, "rgba(120,255,110,0.6)");
+  glow.addColorStop(1, "rgba(120,255,110,0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 2.3 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+
+  // The hole: almost black in the middle, bright green at the edge
+  const hole = ctx.createRadialGradient(0, 0, 2, 0, 0, r);
+  hole.addColorStop(0, "#010d03");
+  hole.addColorStop(0.55, "#06380f");
+  hole.addColorStop(0.85, "#1fbf3a");
+  hole.addColorStop(1, "#b6ff9e");
+  ctx.fillStyle = hole;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Swirls spinning down into the hole
+  ctx.strokeStyle = "rgba(170,255,150,0.75)";
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 3; i++) {
+    const a = t * (open ? 3 : 1) + (i * Math.PI * 2) / 3;
     ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * (0.35 + i * 0.18), a, a + Math.PI * 0.9);
     ctx.stroke();
-    ctx.setLineDash([]);
   }
+  ctx.lineCap = "butt";
+
+  // Bright glowing rim
+  ctx.strokeStyle = COLORS.portal;
+  ctx.shadowColor = COLORS.portal;
+  ctx.shadowBlur = open ? 24 : 8;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+
   ctx.restore();
   ctx.shadowBlur = 0;
+}
+
+// "PORTAL" in glowing yellow with a bouncing arrow pointing at it.
+// Drawn after the world, so it's never upside down and shows even in the dark.
+function drawPortalLabel() {
+  if (!exit) return;
+  const open = gems.length === 0;
+  const x = exit.x;
+  const y = mods.upsideDown ? H - exit.y : exit.y; // where the portal is on screen
+  const below = y < 140; // too close to the top? put the label underneath instead
+  const dir = below ? 1 : -1;
+
+  ctx.save();
+  ctx.globalAlpha = open ? 1 : 0.6;
+  drawBouncingArrow(x, y + dir * 52, below);
+  const tx = Math.max(80, Math.min(W - 80, x)); // keep the words on screen near the edges
+  ctx.shadowColor = COLORS.coin;
+  ctx.shadowBlur = open ? 16 : 6;
+  text("PORTAL", tx, y + dir * 84, 20, COLORS.coin);
+  ctx.shadowBlur = 0;
+  if (!open) text("Get all the gems first", tx, y + dir * 104, 12, "rgba(255,255,255,0.75)");
+  ctx.restore();
 }
 
 function drawGems() {
@@ -1496,11 +1550,12 @@ function drawAvatar(avatar, s) {
   ctx.shadowBlur = 0;
 }
 
-// A gold arrow pointing down that bobs up and down. (x, y) is its middle.
-function drawBouncingArrow(x, y) {
+// A gold arrow pointing down (or up, if pointUp is true) that bobs up and down. (x, y) is its middle.
+function drawBouncingArrow(x, y, pointUp = false) {
   const bob = Math.sin(performance.now() / 180) * 5;
   ctx.save();
   ctx.translate(x, y + bob);
+  if (pointUp) ctx.scale(1, -1);
   ctx.fillStyle = COLORS.coin;
   ctx.shadowColor = COLORS.coin;
   ctx.shadowBlur = 10;
