@@ -1548,16 +1548,16 @@ function drawMenu() {
   ctx.shadowColor = "#ff2a2a";
   ctx.shadowBlur = 12;
   text("Random Chaos", W / 2, 148, 32, "#ff3b3b");
+  text("Press 1 or 2, or click a mode", W / 2, 186, 20, "#ff3b3b");
   ctx.shadowBlur = 0;
 
   for (const b of menuButtons()) drawButton(b);
 
   drawAvatarPanel();
 
-  text("Press 1 or 2, or click a mode", W / 2, 450, 22, COLORS.coin);
-  text("Move: arrow keys, WASD, mouse or trackpad", W / 2, 490, 17);
-  text("Dodge red, grab yellow coins.", W / 2, 516, 17);
-  if (best > 0) text(`Endless best: ${best}`, W / 2, 552, 16, "rgba(255,255,255,0.6)");
+  text("Move: arrow keys, WASD, mouse or trackpad", W / 2, 420, 17);
+  text("Dodge red, grab yellow coins.", W / 2, 446, 17);
+  if (best > 0) text(`Endless best: ${best}`, W / 2, 482, 16, "rgba(255,255,255,0.6)");
   drawSoundHint();
 }
 
