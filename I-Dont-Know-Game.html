@@ -337,6 +337,7 @@ let score, lives, elapsed, mods, currentEvent;
 let chaosTimer, spawnTimer, coinTimer, hunterTimer, invincible, shake;
 let coinsGot, gemsGot, hugs, levelTime, reachedExit;
 let strength = 0;
+let paused = false;
 let bannerText = "", bannerTimer = 0;
 let best = loadBest();
 let savedLevel = loadLevel();
@@ -363,7 +364,10 @@ function isDown(...names) { return names.some(n => keys[n]); }
 function handleKey(k) {
   const go = k === " " || k === "enter";
 
-  if (k === "escape" && state !== "menu") { state = "menu"; return; }
+  if (k === "escape" && state !== "menu") { state = "menu"; paused = false; return; }
+
+  // P pauses and continues. While paused, Space or Enter also continue.
+  if (state === "play" && (k === "p" || (paused && go))) { togglePause(); return; }
 
   if (state === "menu") {
     if (k === "arrowleft")  setAvatar(avatarIndex - 1);
@@ -404,7 +408,9 @@ canvas.addEventListener("pointerdown", e => {
   } else if (state === "levelChoice") {
     const b = levelChoiceButtons().find(b => isOver(b));
     if (b) b.action();
-  } else if (state !== "play") {
+  } else if (state === "play") {
+    if (isOver(pauseButton()) || (paused && isOver(continueButton()))) togglePause();
+  } else {
     handleKey(" "); // a click works like pressing Space
   }
 });
@@ -419,6 +425,24 @@ window.addEventListener("keydown", e => {
     pointer.active = false;
   }
 });
+
+// ---------- Pause ----------
+function togglePause() {
+  if (state !== "play") return;
+  paused = !paused;
+  // When continuing, don't jump to where you clicked Continue. Wait for the pointer to move.
+  if (!paused) pointer.active = false;
+  playSound("friend");
+}
+// Pause by itself when you switch to another tab or window
+function autoPause() {
+  if (state === "play" && !paused) paused = true;
+}
+window.addEventListener("blur", autoPause);
+document.addEventListener("visibilitychange", () => { if (document.hidden) autoPause(); });
+
+function pauseButton()    { return { x: W / 2 - 22, y: 6, w: 44, h: 38 }; }
+function continueButton() { return { x: W / 2 - 120, y: H / 2 - 8, w: 240, h: 64 }; }
 
 // ---------- Sound ----------
 // Sounds are made in code, so no sound files are needed. Press M to mute.
@@ -600,6 +624,7 @@ function baseMods() {
 
 function startEndless() {
   mode = "endless";
+  paused = false;
   resetRound();
   mods = baseMods();
   currentEvent = { name: "Normal... for now" };
@@ -636,6 +661,7 @@ function showLevelIntro(index) {
 
 function beginLevel() {
   state = "play";
+  paused = false;
   invincible = 1.5; // a moment of safety at the start
   showBanner(level().task);
   playSound("start");
@@ -758,6 +784,7 @@ function burst(x, y, color, count = 14) {
 
 // ---------- Update ----------
 function update(realDt) {
+  if (state === "play" && paused) return; // everything freezes, including timers
   bannerTimer -= realDt;
   if (state !== "play") {
     if (particles) updateParticles(realDt); // let celebration sparkles finish
@@ -1144,6 +1171,10 @@ function draw() {
 
   if (inLevels()) drawLevelHUD(); else drawHUD();
   drawBanner();
+  if (state === "play") {
+    if (paused) drawPaused();
+    drawPauseButton();
+  }
   if (state === "over") drawGameOver();
   if (state === "levelIntro") drawLevelIntro();
   if (state === "levelDone") drawLevelDone();
@@ -1509,7 +1540,7 @@ function drawStrengthMeter(x, y) {
 }
 
 function drawBanner() {
-  if (bannerTimer <= 0 || state !== "play") return;
+  if (bannerTimer <= 0 || state !== "play" || paused) return;
   const grow = Math.min(1, (2.2 - bannerTimer) * 6);
   ctx.globalAlpha = Math.min(1, bannerTimer);
   fitText(bannerText, W / 2, H / 2 - 120, 40 * grow, inLevels() ? "rgba(255,255,255,0.85)" : COLORS.banner);
@@ -1530,6 +1561,57 @@ function drawMenu() {
   text("Dodge red, grab yellow coins.", W / 2, 516, 17);
   if (best > 0) text(`Endless best: ${best}`, W / 2, 552, 16, "rgba(255,255,255,0.6)");
   drawSoundHint();
+}
+
+// The small button at the top: two bars while playing, a ▶ triangle while paused
+function drawPauseButton() {
+  const b = pauseButton();
+  const hover = isOver(b);
+  ctx.fillStyle = hover ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.1)";
+  ctx.strokeStyle = hover ? COLORS.coin : "rgba(255,255,255,0.4)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 9);
+  ctx.fill();
+  ctx.stroke();
+
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  ctx.fillStyle = hover ? COLORS.coin : COLORS.text;
+  if (paused) {
+    drawPlayTriangle(cx + 2, cy, 9);
+  } else {
+    ctx.fillRect(cx - 8, cy - 9, 5, 18);
+    ctx.fillRect(cx + 3, cy - 9, 5, 18);
+  }
+}
+
+function drawPlayTriangle(cx, cy, r) {
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.8, cy - r);
+  ctx.lineTo(cx + r, cy);
+  ctx.lineTo(cx - r * 0.8, cy + r);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawPaused() {
+  dim();
+  text("PAUSED", W / 2, H / 2 - 70, 56, COLORS.player);
+
+  const b = continueButton();
+  const hover = isOver(b);
+  ctx.fillStyle = hover ? "rgba(224,175,14,0.35)" : "rgba(224,175,14,0.18)";
+  ctx.strokeStyle = COLORS.coin;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 14);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = COLORS.coin;
+  drawPlayTriangle(b.x + 52, b.y + b.h / 2, 13);
+  text("Continue", b.x + 140, b.y + b.h / 2, 28, COLORS.coin);
+
+  text("P, Space or click to continue   ·   Esc: menu", W / 2, H / 2 + 95, 17, "rgba(255,255,255,0.7)");
 }
 
 function drawLevelChoice() {

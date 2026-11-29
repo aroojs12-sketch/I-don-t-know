@@ -64,8 +64,11 @@ Levels mode has things you won't find in Endless Chaos:
 | Choose a mode | 1 or 2 | Click a mode |
 | Continue or start over (Levels) | 1 or 2 | Click one |
 | Start / continue / try again | Space or Enter | Click the game |
+| Pause / continue | P (Space or Enter also continue) | Click the pause button at the top, or **Continue** |
 | Back to the menu | Esc | |
 | Sound on / off | M | |
+
+The game also pauses by itself if you switch to another tab or window. After you continue, your avatar waits until you move the mouse, so it doesn't jump to where you clicked.
 
 Pressing a movement key switches back to keyboard control. When **Controls Flipped!** is on, the square goes to the opposite side of the screen from your pointer. On **Ice Floor!** it slides after the pointer instead of jumping to it.
 
