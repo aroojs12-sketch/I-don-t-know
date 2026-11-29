@@ -26,6 +26,14 @@ On the menu, the **Avatar** panel on the left lets you pick who you play as: the
 
 **2. Levels** has 30 levels in 6 worlds, and every level is harder than the last: faster enemies, more of them, tighter time limits and fewer lives. Each level gives you a task, and you move on when you finish it. If you run out of lives or time, you can try that level again. The game remembers which level you reached. Next time you pick Levels, it asks whether you want to **Continue** from that level or **Start over** from level 1.
 
+### Strength
+
+The more levels you complete, the stronger you get. The **Strength** meter under your hearts shows how strong you are, up to 10. You get your first point after level 1, and one more every 3 levels after that.
+
+- Bumping into a **red enemy** uses 1 strength point and smashes it, so you don't lose a life.
+- **Purple hunter arrows always hurt you**, however strong you are. Lasers and spinners do too.
+- Used points slowly refill during the level (1 point every 6 seconds), and the meter starts full every level.
+
 Levels mode has things you won't find in Endless Chaos:
 
 - **Gems and portals:** grab every gem to open the green portal, then jump in.
@@ -87,7 +95,7 @@ In Endless Chaos (and some levels in the Chaos Core world), every 10 seconds one
 
 Open `game.js` in any text editor. At the top you'll find:
 
-- **`SETTINGS`**: speed, lives, how often chaos happens, points and more.
+- **`SETTINGS`**: speed, lives, how often chaos happens, points, how fast you gain and refill strength, and more.
 - **`COLORS`**: the colors of everything on screen.
 - **`AVATARS`**: the avatars on the menu. Copy a line and change the name and emoji to add another animal.
 - **`SOUNDS`**: the volume and the beeps for starting, coins, getting hit, hugging a friend, chaos, finishing a level and game over. Each sound is a list of notes (pitch and length), so you can make up your own tunes.

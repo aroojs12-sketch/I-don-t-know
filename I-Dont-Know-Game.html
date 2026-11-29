@@ -50,6 +50,9 @@ const SETTINGS = {
   hunterLife: 10,          // seconds before a hunter gives up and fades away
   laserOff: 2.0,           // seconds a blinking laser is off (levels can change this)
   laserOn: 1.2,            // seconds a blinking laser is on
+  levelsPerStrength: 3,    // Levels mode: finish this many levels to get 1 more strength
+  maxStrength: 10,         // the most strength you can have
+  strengthRecharge: 6,     // seconds to refill 1 strength point during a level
 };
 
 // ============ COLORS — change the look! ============
@@ -67,6 +70,7 @@ const COLORS = {
   laser: "#ff3355",
   spinner: "#ff9f43",
   wall: "rgba(255,255,255,0.16)",
+  strength: "#ffb703",
 };
 
 // ============ AVATARS — pick who you play as! ============
@@ -94,6 +98,7 @@ const SOUNDS = {
   gem:      { wave: "sine",     notes: [[1175, 0.06], [1568, 0.06], [2093, 0.12]] },
   portal:   { wave: "triangle", notes: [[392, 0.08], [523, 0.08], [659, 0.08], [784, 0.16]] },
   hit:      { wave: "sawtooth", notes: [[180, 0.1], [90, 0.2]] },
+  smash:    { wave: "square",   notes: [[220, 0.04], [440, 0.04], [880, 0.08]] },
   friend:   { wave: "sine",     notes: [[523, 0.06], [784, 0.1]] },
   chaos:    { wave: "square",   notes: [[440, 0.07], [370, 0.07], [554, 0.07], [415, 0.07], [660, 0.16]] },
   gameOver: { wave: "triangle", notes: [[392, 0.18], [330, 0.18], [262, 0.18], [196, 0.45]] },
@@ -329,6 +334,7 @@ let walls = [], lasers = [], spinners = [], exit = null;
 let score, lives, elapsed, mods, currentEvent;
 let chaosTimer, spawnTimer, coinTimer, hunterTimer, invincible, shake;
 let coinsGot, gemsGot, hugs, levelTime, reachedExit;
+let strength = 0, maxStrength = 0;
 let bannerText = "", bannerTimer = 0;
 let best = loadBest();
 let savedLevel = loadLevel();
@@ -558,6 +564,8 @@ function resetRound() {
   levelTime = 0;
   reachedExit = false;
   bannerTimer = 0;
+  maxStrength = L ? strengthFor(levelIndex) : 0;
+  strength = maxStrength; // start every level with a full meter
 
   // Gem levels: place the portal far away, then the gems
   if (L && L.goal.gems) {
@@ -570,6 +578,11 @@ function resetRound() {
         gems.every(g => Math.hypot(x - g.x, y - g.y) > 50)));
     }
   }
+}
+
+// How strong you are on a level: grows with every few levels you've finished before it
+function strengthFor(index) {
+  return Math.min(SETTINGS.maxStrength, Math.ceil(index / SETTINGS.levelsPerStrength));
 }
 
 // The rules before any chaos: normal, plus the current level's changes
@@ -765,6 +778,8 @@ function update(realDt) {
   score += dt; // 1 point per second survived
   invincible -= dt;
   shake = Math.max(0, shake - realDt);
+  // Strength slowly refills
+  if (strength < maxStrength) strength = Math.min(maxStrength, strength + realDt / SETTINGS.strengthRecharge);
 
   updatePlayer(dt);
   updateEnemies(dt);
@@ -879,6 +894,14 @@ function updateEnemies(dt) {
         burst(e.x, e.y, COLORS.friend);
         enemies.splice(i, 1);
         playSound("friend");
+      } else if (invincible <= 0 && strength >= 1) {
+        // Strong enough: smash the red enemy instead of getting hurt.
+        // (Purple hunter arrows, lasers and spinners still hurt, no matter how strong you are.)
+        strength -= 1;
+        shake = 0.12;
+        burst(e.x, e.y, COLORS.strength, 22);
+        enemies.splice(i, 1);
+        playSound("smash");
       } else if (hurtPlayer()) {
         enemies.splice(i, 1);
         if (state !== "play") return;
@@ -1436,7 +1459,33 @@ function drawLevelHUD() {
     text(`Chaos in ${Math.ceil(chaosTimer)}: ${currentEvent.name}`, W - 16, 52, 16, "rgba(255,255,255,0.6)", "right");
   }
   text(`World ${L.worldNumber}: ${L.world.name}   ·   Esc: menu`, 16, H - 18, 14, "rgba(255,255,255,0.4)", "left");
+  drawStrengthMeter(16, 78);
   drawSoundHint();
+}
+
+// 10 boxes: solid = ready to smash, partly filled = refilling, dashed = not unlocked yet
+function drawStrengthMeter(x, y) {
+  text("Strength", x, y, 13, COLORS.strength, "left");
+  const bx = x + 66, size = 11, gap = 4;
+  for (let i = 0; i < SETTINGS.maxStrength; i++) {
+    const px = bx + i * (size + gap), py = y - size / 2;
+    if (i >= maxStrength) {
+      ctx.strokeStyle = "rgba(255,255,255,0.15)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]);
+      ctx.strokeRect(px, py, size, size);
+      ctx.setLineDash([]);
+      continue;
+    }
+    const fill = Math.max(0, Math.min(1, strength - i));
+    if (fill > 0) {
+      ctx.fillStyle = fill >= 1 ? COLORS.strength : "rgba(255,183,3,0.45)";
+      ctx.fillRect(px, py + size * (1 - fill), size, size * fill);
+    }
+    ctx.strokeStyle = COLORS.strength;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(px, py, size, size);
+  }
 }
 
 function drawBanner() {
@@ -1497,6 +1546,7 @@ function drawLevelIntro() {
   const extras = [];
   if (L.timeLimit) extras.push(`Time limit: ${L.timeLimit}s`);
   extras.push(`Lives: ${L.lives || SETTINGS.startLives}`);
+  extras.push(`Strength: ${maxStrength}`);
   text(extras.join("     "), W / 2, H / 2 + 32, 18);
   if (L.hint) fitText(L.hint, W / 2, H / 2 + 72, 18, COLORS.gem);
   text("Press SPACE or click to start", W / 2, H / 2 + 125, 22);
@@ -1511,7 +1561,11 @@ function drawLevelDone() {
     text(`New world: ${next.world.name}!`, W / 2, H / 2 - 10, 28, COLORS.gem);
   }
   text(`Next up: level ${levelIndex + 2}, ${next.name}`, W / 2, H / 2 + 30, 22);
-  text("Press SPACE or click to continue", W / 2, H / 2 + 95, 22, COLORS.coin);
+  const newStrength = strengthFor(levelIndex + 1);
+  if (newStrength > strengthFor(levelIndex)) {
+    text(`STRENGTH UP! You can now smash ${newStrength} red ${newStrength === 1 ? "enemy" : "enemies"}`, W / 2, H / 2 + 68, 20, COLORS.strength);
+  }
+  text("Press SPACE or click to continue", W / 2, H / 2 + 115, 22, COLORS.coin);
 }
 
 function drawLevelFailed() {
