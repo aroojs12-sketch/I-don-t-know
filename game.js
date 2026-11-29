@@ -64,14 +64,18 @@ const AVATARS = [
 
 // ============ SOUNDS — change the beeps! ============
 // Each sound is a list of notes: [frequency (Hz), length (seconds)].
+// Add a third number to slide the pitch to it: [frequency, length, slide to].
 // "wave" can be "sine", "square", "triangle" or "sawtooth".
+// Extras: volume (1 = normal), wobble (shakes the pitch, bigger = faster), hold (notes stay loud longer).
 const SOUNDS = {
   volume: 0.25,  // 0 = silent, 1 = loud
   start:    { wave: "triangle", notes: [[330, 0.08], [440, 0.08], [660, 0.14]] },
   coin:     { wave: "square",   notes: [[988, 0.05], [1319, 0.12]] },
   gem:      { wave: "sine",     notes: [[1175, 0.06], [1568, 0.06], [2093, 0.12]] },
   portal:   { wave: "triangle", notes: [[392, 0.08], [523, 0.08], [659, 0.08], [784, 0.16]] },
-  hit:      { wave: "sawtooth", notes: [[180, 0.1], [90, 0.2]] },
+  // Losing a life: a retro video-game "you got hit" sound. Quick blips going down, then a falling "dwoooop".
+  hit:      { wave: "square", volume: 0.8, hold: true,
+              notes: [[880, 0.06], [698, 0.06], [587, 0.06], [440, 0.06], [392, 0.32, 98]] },
   smash:    { wave: "square",   notes: [[220, 0.04], [440, 0.04], [880, 0.08]] },
   friend:   { wave: "sine",     notes: [[523, 0.06], [784, 0.1]] },
   chaos:    { wave: "square",   notes: [[440, 0.07], [370, 0.07], [554, 0.07], [415, 0.07], [660, 0.16]] },
@@ -428,12 +432,26 @@ function playSound(name) {
     if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === "suspended") audio.resume();
     let t = audio.currentTime;
-    for (const [freq, len] of s.notes) {
+    const vol = SOUNDS.volume * (s.volume || 1);
+    for (const [freq, len, slideTo] of s.notes) {
       const osc = audio.createOscillator();
       const gain = audio.createGain();
       osc.type = s.wave;
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(SOUNDS.volume, t);
+      osc.frequency.setValueAtTime(freq, t);
+      // A third number slides the pitch, like a slide whistle or trombone
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + len);
+      // "wobble" makes the pitch shake, like a wobbly cartoon voice
+      if (s.wobble) {
+        const lfo = audio.createOscillator();
+        const depth = audio.createGain();
+        lfo.frequency.value = s.wobble;
+        depth.gain.value = freq * 0.04;
+        lfo.connect(depth).connect(osc.frequency);
+        lfo.start(t);
+        lfo.stop(t + len);
+      }
+      gain.gain.setValueAtTime(vol, t);
+      if (s.hold) gain.gain.setValueAtTime(vol, t + len * 0.75); // keep the note loud before fading
       gain.gain.exponentialRampToValueAtTime(0.001, t + len); // fade out each note
       osc.connect(gain).connect(audio.destination);
       osc.start(t);
