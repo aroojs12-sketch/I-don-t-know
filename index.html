@@ -25,6 +25,12 @@
 </head>
 <body>
   <canvas id="game" width="800" height="600"></canvas>
-  <script src="game.js"></script>
+  <script>
+    // Load game.js with a new "?v=" tag every time, so browsers never reuse an old
+    // saved copy and players always get the newest version of the game.
+    var gameScript = document.createElement("script");
+    gameScript.src = "game.js?v=" + Date.now();
+    document.body.appendChild(gameScript);
+  </script>
 </body>
 </html>
