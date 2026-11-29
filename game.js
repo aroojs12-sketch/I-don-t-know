@@ -1390,7 +1390,9 @@ function drawPortalLabel() {
   const open = gems.length === 0;
   const x = exit.x;
   const y = mods.upsideDown ? H - exit.y : exit.y; // where the portal is on screen
-  const below = y < 140; // too close to the top? put the label underneath instead
+  // Too close to the top? Put the label underneath instead, so it doesn't cover
+  // the hearts and Strength meter (they reach down to about 90 pixels from the top).
+  const below = y < 210;
   const dir = below ? 1 : -1;
 
   ctx.save();
