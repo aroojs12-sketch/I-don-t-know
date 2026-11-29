@@ -93,8 +93,10 @@ const AVATARS = [
 // ============ SOUNDS — change the beeps! ============
 // Each sound is a list of notes: [frequency (Hz), length (seconds)].
 // Add a third number to slide the pitch to it: [frequency, length, slide to].
+// A frequency of 0 is a short silence: [0, length].
 // "wave" can be "sine", "square", "triangle" or "sawtooth".
-// Extras: volume (1 = normal), wobble (shakes the pitch, bigger = faster), hold (notes stay loud longer).
+// Extras: volume (1 = normal), wobble (shakes the pitch, bigger = faster), hold (notes stay loud longer),
+//         pop (a party popper "POP!" first).
 const SOUNDS = {
   volume: 0.25,  // 0 = silent, 1 = loud
   start:    { wave: "triangle", notes: [[330, 0.08], [440, 0.08], [660, 0.14]] },
@@ -108,7 +110,10 @@ const SOUNDS = {
   friend:   { wave: "sine",     notes: [[523, 0.06], [784, 0.1]] },
   chaos:    { wave: "square",   notes: [[440, 0.07], [370, 0.07], [554, 0.07], [415, 0.07], [660, 0.16]] },
   gameOver: { wave: "triangle", notes: [[392, 0.18], [330, 0.18], [262, 0.18], [196, 0.45]] },
-  levelUp:  { wave: "square",   notes: [[523, 0.09], [659, 0.09], [784, 0.09], [1047, 0.3]] },
+  // Passing a level: a party popper "POP!" then a bouncy celebration jingle
+  levelUp:  { pop: true, wave: "square", volume: 0.8,
+              notes: [[523, 0.09], [659, 0.09], [784, 0.09], [1047, 0.16], [0, 0.05],
+                      [784, 0.09], [1047, 0.09], [1319, 0.35]] },
 };
 
 
@@ -342,6 +347,7 @@ let chaosTimer, spawnTimer, coinTimer, hunterTimer, invincible, shake;
 let coinsGot, gemsGot, hugs, levelTime, reachedExit;
 let strength = 0;
 let paused = false;
+let confetti = [];
 let bannerText = "", bannerTimer = 0;
 let best = loadBest();
 let savedLevel = loadLevel();
@@ -461,7 +467,9 @@ function playSound(name) {
     if (audio.state === "suspended") audio.resume();
     let t = audio.currentTime;
     const vol = SOUNDS.volume * (s.volume || 1);
+    if (s.pop) t = playPop(t); // a party popper "POP!" before the notes
     for (const [freq, len, slideTo] of s.notes) {
+      if (freq === 0) { t += len; continue; } // a frequency of 0 is a short silence
       const osc = audio.createOscillator();
       const gain = audio.createGain();
       osc.type = s.wave;
@@ -487,6 +495,27 @@ function playSound(name) {
       t += len;
     }
   } catch (e) { /* no sound available, keep playing */ }
+}
+
+// A party popper "POP!": a quick burst of noise that fades very fast.
+// Returns the time the notes after it should start.
+function playPop(t) {
+  const len = 0.16;
+  const buffer = audio.createBuffer(1, Math.floor(audio.sampleRate * len), audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 4);
+  }
+  const noise = audio.createBufferSource();
+  noise.buffer = buffer;
+  const filter = audio.createBiquadFilter();
+  filter.type = "highpass";
+  filter.frequency.value = 700;
+  const gain = audio.createGain();
+  gain.gain.value = SOUNDS.volume * 2.2;
+  noise.connect(filter).connect(gain).connect(audio.destination);
+  noise.start(t);
+  return t + 0.12;
 }
 
 window.addEventListener("keydown", e => {
@@ -643,6 +672,7 @@ function baseMods() {
 function startEndless() {
   mode = "endless";
   paused = false;
+  confetti = [];
   resetRound();
   mods = baseMods();
   currentEvent = { name: "Normal... for now" };
@@ -680,6 +710,7 @@ function showLevelIntro(index) {
 function beginLevel() {
   state = "play";
   paused = false;
+  confetti = [];
   invincible = 1.5; // a moment of safety at the start
   showBanner(level().task);
   playSound("start");
@@ -728,6 +759,7 @@ function checkLevel() {
   if (levelProgress().done) {
     state = "levelDone";
     burst(player.x, player.y, COLORS.coin, 40);
+    launchConfetti();
     if (levelIndex + 1 >= LEVELS.length) {
       state = "won";
       saveLevel(0);
@@ -737,6 +769,59 @@ function checkLevel() {
     playSound("levelUp");
   } else if (L.timeLimit && levelTime >= L.timeLimit) {
     failLevel("Out of time!");
+  }
+}
+
+// ---------- Confetti ----------
+// Two party poppers fire confetti up from the bottom corners. It flutters down over the screen.
+const CONFETTI_COLORS = ["#ff4d6d", "#ffd23f", "#3bceac", "#5e9cff", "#c77dff", "#ff9f43", "#ffffff"];
+
+function launchConfetti() {
+  confetti = [];
+  for (const side of [0, 1]) {
+    const x = side === 0 ? 20 : W - 20;
+    const aim = side === 0 ? -65 : -115; // degrees: up and in toward the middle
+    for (let i = 0; i < 80; i++) {
+      const a = (aim + (Math.random() - 0.5) * 40) * Math.PI / 180;
+      const speed = 450 + Math.random() * 450;
+      confetti.push({
+        x, y: H - 10,
+        vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+        w: 6 + Math.random() * 5, h: 3 + Math.random() * 3,
+        rot: Math.random() * Math.PI, spin: (Math.random() - 0.5) * 14,
+        sway: Math.random() * Math.PI * 2,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+        life: 3 + Math.random(),
+      });
+    }
+  }
+}
+
+function updateConfetti(dt) {
+  for (let i = confetti.length - 1; i >= 0; i--) {
+    const c = confetti[i];
+    c.vy += 700 * dt;                    // gravity
+    c.vx *= 1 - 1.6 * dt;                // air slows it down
+    if (c.vy > 160) c.vy = 160;          // falls slowly, like paper
+    c.sway += dt * 5;
+    c.x += (c.vx + Math.sin(c.sway) * 40) * dt;
+    c.y += c.vy * dt;
+    c.rot += c.spin * dt;
+    c.life -= dt;
+    if (c.life <= 0 || c.y > H + 20) confetti.splice(i, 1);
+  }
+}
+
+function drawConfetti() {
+  for (const c of confetti) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, c.life);
+    ctx.translate(c.x, c.y);
+    ctx.rotate(c.rot);
+    ctx.scale(1, Math.cos(c.rot * 1.7)); // flips like a spinning piece of paper
+    ctx.fillStyle = c.color;
+    ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+    ctx.restore();
   }
 }
 
@@ -803,6 +888,7 @@ function burst(x, y, color, count = 14) {
 // ---------- Update ----------
 function update(realDt) {
   if (state === "play" && paused) return; // everything freezes, including timers
+  if (confetti.length) updateConfetti(realDt);
   bannerTimer -= realDt;
   if (state !== "play") {
     if (particles) updateParticles(realDt); // let celebration sparkles finish
@@ -1198,6 +1284,7 @@ function draw() {
   if (state === "levelDone") drawLevelDone();
   if (state === "levelFailed") drawLevelFailed();
   if (state === "won") drawWon();
+  drawConfetti(); // on top of everything
 }
 
 function drawGrid() {
