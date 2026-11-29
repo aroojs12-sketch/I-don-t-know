@@ -20,18 +20,24 @@ Nothing needs to be installed. You can also open `index.html`, but it needs `gam
 
 **1. Endless Chaos** is the original game. Survive as long as you can. Every 10 seconds a random chaos event changes the rules.
 
-**2. Levels** has 8 levels. Each one gives you a task, and you move on when you finish it. You get 5 lives in every level. If you run out of lives or time, you can try that level again. The game remembers which level you reached, and the menu lets you restart from level 1.
+**2. Levels** has 30 levels in 6 worlds, and every level is harder than the last: faster enemies, more of them, tighter time limits and fewer lives. Each level gives you a task, and you move on when you finish it. If you run out of lives or time, you can try that level again. The game remembers which level you reached, and the menu lets you restart from level 1.
 
-| Level | Task | Twist |
+Levels mode has things you won't find in Endless Chaos:
+
+- **Gems and portals:** grab every gem to open the green portal, then jump in.
+- **Walls:** nobody can go through them. Enemies bounce off.
+- **Hunters:** purple arrows that chase you, then give up after a while.
+- **Lasers:** dashed lines that flash a warning, then switch on.
+- **Spinners:** orange beams that turn around and never switch off.
+
+| World | Levels | What's new |
 | --- | --- | --- |
-| 1. Coin Collector | Collect 5 coins | Fewer enemies, to warm up |
-| 2. Hold On | Survive for 20 seconds | |
-| 3. Group Hug | Hug 8 green friends | All enemies are friendly, 25 second time limit |
-| 4. Lights Out | Collect 6 coins | It's dark, 45 second time limit |
-| 5. Ice Rink | Collect 8 coins | Slippery ice, 50 second time limit |
-| 6. Enemy Party | Survive for 25 seconds | Enemies appear three times as often |
-| 7. Topsy Turvy | Collect 6 coins | The screen is upside down, 45 second time limit |
-| 8. Total Chaos | Score 150 points | The rules change every 10 seconds |
+| 1. Coin Meadow | 1–5 | Gems, portals and the basics |
+| 2. Block Factory | 6–10 | Walls |
+| 3. Hunting Grounds | 11–15 | Hunters |
+| 4. Laser Lab | 16–20 | Lasers and spinners |
+| 5. Frozen Dark | 21–25 | Ice, darkness, upside down and flipped controls, mixed with everything before |
+| 6. Chaos Core | 26–30 | Everything at once, and the rules change every 10 seconds |
 
 ## Controls
 
@@ -55,7 +61,7 @@ Pressing a movement key switches back to keyboard control. When **Controls Flipp
 
 ## Chaos events
 
-In Endless Chaos (and level 8), every 10 seconds one of these happens at random and lasts until the next one:
+In Endless Chaos (and some levels in the Chaos Core world), every 10 seconds one of these happens at random and lasts until the next one:
 
 | Event | What it does |
 | --- | --- |
@@ -79,6 +85,7 @@ Open `game.js` in any text editor. At the top you'll find:
 - **`COLORS`**: the colors of everything on screen.
 - **`SOUNDS`**: the volume and the beeps for starting, coins, getting hit, hugging a friend, chaos, finishing a level and game over. Each sound is a list of notes (pitch and length), so you can make up your own tunes.
 - **`CHAOS_EVENTS`**: the list of chaos events. Copy a line to add your own.
-- **`LEVELS`**: the list of levels. Each one has a name, the task text, a goal (coins, hugs, survive or points), an optional time limit, and a `setup` that changes the rules for that level. Copy one to add your own.
+- **`WALLS`**, **`LASERS`** and **`SPINNERS`**: the shapes used by levels. Add your own layouts here.
+- **`WORLDS`**: every world and its levels. Each level has a name, the task text, a goal (coins, gems, hugs, survive or points) and extras like a time limit, lives, enemy speed, hunters, walls, lasers and spinners. The comment above the list explains each one. Copy a level to add your own.
 
 `I-Dont-Know-Game.html` is a copy of `index.html` and `game.js` combined into one file, so changes to `game.js` don't show up in it automatically.

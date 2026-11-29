@@ -2,7 +2,7 @@
 //  I DON'T KNOW — Random Chaos
 //  Two ways to play:
 //    1. Endless Chaos: survive as long as you can. Every few seconds the rules change!
-//    2. Levels: beat each level by finishing its task.
+//    2. Levels: 30 levels in 6 worlds, each with its own task, getting harder every level.
 // =====================================================================
 
 
@@ -11,7 +11,7 @@ const SETTINGS = {
   chaosEvery: 10,          // seconds between chaos changes
   playerSpeed: 560,        // how fast you move (pixels per second)
   playerSize: 28,          // size of your square
-  startLives: 5,           // lives at the start (and at the start of every level)
+  startLives: 5,           // lives at the start (levels can change this)
   enemySpeed: 130,         // how fast enemies move
   enemySize: 14,           // enemy radius
   enemySpawnEvery: 1.1,    // seconds between new enemies
@@ -19,17 +19,26 @@ const SETTINGS = {
   coinPoints: 10,          // points for a coin
   friendPoints: 5,         // points for hugging a friendly enemy
   difficultyRamp: 60,      // enemies get faster over time (lower = harder faster)
+  hunterLife: 10,          // seconds before a hunter gives up and fades away
+  laserOff: 2.0,           // seconds a blinking laser is off (levels can change this)
+  laserOn: 1.2,            // seconds a blinking laser is on
 };
 
 // ============ COLORS — change the look! ============
 const COLORS = {
-  background: "#170096",
+  background: "#170096",   // Endless Chaos background (each world in Levels has its own)
   player: "#66acc6",
   enemy: "#ff4d6d",
   friend: "#8cc6a4",
   coin: "#e0af0e",
   text: "#ffffff",
   banner: "#6729a0",
+  hunter: "#e879f9",
+  gem: "#5eead4",
+  portal: "#a3ff8f",
+  laser: "#ff3355",
+  spinner: "#ff9f43",
+  wall: "rgba(255,255,255,0.16)",
 };
 
 // ============ SOUNDS — change the beeps! ============
@@ -39,6 +48,8 @@ const SOUNDS = {
   volume: 0.25,  // 0 = silent, 1 = loud
   start:    { wave: "triangle", notes: [[330, 0.08], [440, 0.08], [660, 0.14]] },
   coin:     { wave: "square",   notes: [[988, 0.05], [1319, 0.12]] },
+  gem:      { wave: "sine",     notes: [[1175, 0.06], [1568, 0.06], [2093, 0.12]] },
+  portal:   { wave: "triangle", notes: [[392, 0.08], [523, 0.08], [659, 0.08], [784, 0.16]] },
   hit:      { wave: "sawtooth", notes: [[180, 0.1], [90, 0.2]] },
   friend:   { wave: "sine",     notes: [[523, 0.06], [784, 0.1]] },
   chaos:    { wave: "square",   notes: [[440, 0.07], [370, 0.07], [554, 0.07], [415, 0.07], [660, 0.16]] },
@@ -69,47 +80,167 @@ const CHAOS_EVENTS = [
 ];
 
 
-// ============ LEVELS — add your own! ============
-// Each level has a task (the "goal") and can change the rules with "setup".
-// Goals you can use (pick one per level):
-//   coins: N    collect N coins
-//   hugs: N     hug N green friends (use with m.friendlyEnemies = true)
-//   survive: N  stay alive for N seconds
-//   points: N   reach N points
+// ============ LEVEL PIECES — walls, lasers and spinners ============
+// The screen is 800 wide and 600 tall. (0, 0) is the top-left corner.
+
+// Walls are rectangles: [x, y, width, height]. You and the enemies can't go through them.
+const WALLS = {
+  boxes:    [[150, 150, 120, 60], [530, 150, 120, 60], [150, 390, 120, 60], [530, 390, 120, 60]],
+  zigzag:   [[0, 180, 560, 24], [240, 400, 560, 24]],
+  pillars:  [160, 320, 480, 640].flatMap(x => [170, 300, 430].map(y => [x - 20, y - 20, 40, 40])),
+  rooms:    [[388, 0, 24, 250], [388, 350, 24, 250], [0, 288, 330, 24], [470, 288, 330, 24]],
+  corridor: [[0, 120, 650, 24], [150, 240, 650, 24], [0, 360, 650, 24], [150, 480, 650, 24]],
+};
+
+// Blinking lasers are lines from (x1, y1) to (x2, y2). They flash a warning, then turn on.
+// "offset" shifts when each one blinks, so they don't all go at once.
+const LASERS = {
+  rows: [
+    { x1: 0, y1: 200, x2: 800, y2: 200, offset: 0 },
+    { x1: 0, y1: 400, x2: 800, y2: 400, offset: 1.6 },
+  ],
+  grid: [
+    { x1: 0, y1: 200, x2: 800, y2: 200, offset: 0 },
+    { x1: 0, y1: 400, x2: 800, y2: 400, offset: 1.6 },
+    { x1: 270, y1: 0, x2: 270, y2: 600, offset: 0.8 },
+    { x1: 530, y1: 0, x2: 530, y2: 600, offset: 2.4 },
+  ],
+};
+
+// Spinners are beams that turn around a center point.
+// len = beam length, speed = how fast it turns (minus = other way), arms = 1 or 2 beams.
+const SPINNERS = {
+  one:   [{ x: 600, y: 300, len: 170, speed: 1.2, arms: 1 }],
+  two:   [{ x: 200, y: 300, len: 140, speed: 1.3, arms: 1 }, { x: 600, y: 300, len: 140, speed: -1.3, arms: 1 }],
+  fast:  [{ x: 200, y: 300, len: 140, speed: 1.9, arms: 2 }, { x: 600, y: 300, len: 140, speed: -2.1, arms: 2 }],
+  top:   [{ x: 400, y: 115, len: 105, speed: 2.0, arms: 2 }],
+};
+
+
+// ============ LEVELS — 6 worlds, 30 levels. Add your own! ============
+// Each level has:
+//   name, task        what it's called and what you see on screen
+//   goal              ONE of these:
+//                       coins: N    collect N coins
+//                       gems: N     collect N gems, then step into the portal
+//                       hugs: N     hug N green friends (use with friendly: true)
+//                       survive: N  stay alive for N seconds
+//                       points: N   reach N points
 // Optional extras:
-//   timeLimit: N  finish within N seconds or the level fails
-//   chaos: true   the rules change every few seconds, like Endless Chaos
-const LEVELS = [
-  { name: "Coin Collector", task: "Collect 5 coins",
-    goal: { coins: 5 },
-    setup: m => { m.enemyRate = 0.5; } },
+//   timeLimit: N     finish within N seconds or the level fails
+//   lives: N         how many lives you get (normally 5)
+//   enemies: N       how often red enemies appear (1 = normal, 2 = twice as often, 0 = none)
+//   speed: N         how fast enemies move (1 = normal)
+//   hunters: N       a purple hunter that chases you appears every N seconds
+//   walls, lasers, spinners   pick from the lists above, e.g. walls: WALLS.maze
+//   laserOff: N      how long blinking lasers stay off (lower = harder)
+//   chaos: true      the rules change every few seconds, like Endless Chaos
+//   setup            change other rules, like  m => { m.darkness = true; }
+//   hint             a tip shown before the level starts
+const WORLDS = [
+  { name: "Coin Meadow", background: "#14532d", levels: [
+    { name: "First Steps", task: "Grab 3 gems, then step into the portal",
+      goal: { gems: 3 }, enemies: 0.3, speed: 0.8,
+      hint: "Gems open the green portal. Get them all, then jump in!" },
+    { name: "Coin Picker", task: "Collect 6 coins",
+      goal: { coins: 6 }, enemies: 0.6, speed: 0.9 },
+    { name: "Hang In There", task: "Survive for 20 seconds",
+      goal: { survive: 20 }, enemies: 1, speed: 1 },
+    { name: "Gem Hunt", task: "Grab 5 gems and escape in 40 seconds",
+      goal: { gems: 5 }, timeLimit: 40, enemies: 1, speed: 1 },
+    { name: "Meadow Rush", task: "Collect 10 coins in 40 seconds",
+      goal: { coins: 10 }, timeLimit: 40, enemies: 1.3, speed: 1.1 },
+  ]},
 
-  { name: "Hold On", task: "Survive for 20 seconds",
-    goal: { survive: 20 } },
+  { name: "Block Factory", background: "#3b2a1a", levels: [
+    { name: "Boxed In", task: "Grab 4 gems, then reach the portal",
+      goal: { gems: 4 }, walls: WALLS.boxes, enemies: 0.8, speed: 1,
+      hint: "New: walls! Nobody can go through them. Enemies bounce off." },
+    { name: "Zigzag", task: "Grab 4 gems and escape in 50 seconds",
+      goal: { gems: 4 }, timeLimit: 50, walls: WALLS.zigzag, enemies: 1, speed: 1.05 },
+    { name: "Pillars", task: "Survive for 25 seconds",
+      goal: { survive: 25 }, walls: WALLS.pillars, enemies: 1.6, speed: 1.1 },
+    { name: "Slippery Rooms", task: "Collect 8 coins on ice in 50 seconds",
+      goal: { coins: 8 }, timeLimit: 50, walls: WALLS.rooms, enemies: 1.1, speed: 1.1,
+      setup: m => { m.slippery = true; } },
+    { name: "Factory Floor", task: "Grab 6 gems and escape in 45 seconds",
+      goal: { gems: 6 }, timeLimit: 45, walls: WALLS.corridor, enemies: 1.4, speed: 1.15, lives: 4 },
+  ]},
 
-  { name: "Group Hug", task: "Hug 8 green friends in 25 seconds",
-    goal: { hugs: 8 }, timeLimit: 25,
-    setup: m => { m.friendlyEnemies = true; m.enemyRate = 1.5; } },
+  { name: "Hunting Grounds", background: "#3a0f47", levels: [
+    { name: "Being Followed", task: "Survive for 20 seconds",
+      goal: { survive: 20 }, hunters: 4, enemies: 0.4, speed: 1.1,
+      hint: "New: purple hunters chase you! They give up after a while." },
+    { name: "Hide and Seek", task: "Grab 4 gems, then reach the portal",
+      goal: { gems: 4 }, walls: WALLS.boxes, hunters: 3.5, enemies: 0.6, speed: 1.1,
+      hint: "Hunters get stuck on walls. Use that!" },
+    { name: "Pack Hunt", task: "Collect 10 coins in 50 seconds",
+      goal: { coins: 10 }, timeLimit: 50, hunters: 2.8, enemies: 0.9, speed: 1.15 },
+    { name: "Friend or Foe", task: "Hug 10 green friends in 35 seconds",
+      goal: { hugs: 10 }, timeLimit: 35, hunters: 2.5, enemies: 1.6, speed: 1.2,
+      setup: m => { m.friendlyEnemies = true; },
+      hint: "Green ones are friends. Purple hunters still hurt!" },
+    { name: "Alpha Hunt", task: "Survive for 30 seconds",
+      goal: { survive: 30 }, walls: WALLS.pillars, hunters: 1.8, enemies: 1.2, speed: 1.2, lives: 4 },
+  ]},
 
-  { name: "Lights Out", task: "Collect 6 coins in the dark",
-    goal: { coins: 6 }, timeLimit: 45,
-    setup: m => { m.darkness = true; } },
+  { name: "Laser Lab", background: "#0b2a4a", levels: [
+    { name: "Blinking Beams", task: "Grab 4 gems, then reach the portal",
+      goal: { gems: 4 }, lasers: LASERS.rows, enemies: 0.4, speed: 1.1,
+      hint: "New: lasers! They flash a warning, then switch on. Don't be on the line!" },
+    { name: "Spinner", task: "Collect 8 coins in 50 seconds",
+      goal: { coins: 8 }, timeLimit: 50, spinners: SPINNERS.one, enemies: 0.7, speed: 1.2,
+      hint: "New: spinning beams. They never switch off." },
+    { name: "Double Spin", task: "Survive for 25 seconds",
+      goal: { survive: 25 }, spinners: SPINNERS.two, enemies: 1.1, speed: 1.2 },
+    { name: "Laser Grid", task: "Grab 5 gems and escape in 60 seconds",
+      goal: { gems: 5 }, timeLimit: 60, lasers: LASERS.grid, hunters: 4, enemies: 0.8, speed: 1.25 },
+    { name: "Lab Meltdown", task: "Collect 12 coins in 55 seconds",
+      goal: { coins: 12 }, timeLimit: 55, spinners: SPINNERS.fast, lasers: LASERS.rows, laserOff: 1.6,
+      enemies: 1.2, speed: 1.3, lives: 4 },
+  ]},
 
-  { name: "Ice Rink", task: "Collect 8 coins on slippery ice",
-    goal: { coins: 8 }, timeLimit: 50,
-    setup: m => { m.slippery = true; } },
+  { name: "Frozen Dark", background: "#0a1a2e", levels: [
+    { name: "Thin Ice", task: "Grab 5 gems and escape in 50 seconds",
+      goal: { gems: 5 }, timeLimit: 50, enemies: 1.1, speed: 1.25,
+      setup: m => { m.slippery = true; } },
+    { name: "Night Walk", task: "Collect 8 coins in the dark in 50 seconds",
+      goal: { coins: 8 }, timeLimit: 50, hunters: 4, enemies: 1.2, speed: 1.3,
+      setup: m => { m.darkness = true; } },
+    { name: "Black Ice", task: "Survive 30 seconds in the dark, on ice",
+      goal: { survive: 30 }, enemies: 1.3, speed: 1.35, lives: 4,
+      setup: m => { m.darkness = true; m.slippery = true; } },
+    { name: "Upside Downstairs", task: "Grab 5 gems upside down in 55 seconds",
+      goal: { gems: 5 }, timeLimit: 55, walls: WALLS.zigzag, hunters: 3.5, enemies: 1, speed: 1.35, lives: 4,
+      setup: m => { m.upsideDown = true; } },
+    { name: "Mirror Maze", task: "Grab 4 gems with flipped controls in 60 seconds",
+      goal: { gems: 4 }, timeLimit: 60, walls: WALLS.rooms, enemies: 1.1, speed: 1.35, lives: 4,
+      setup: m => { m.flipControls = true; },
+      hint: "Everything you press goes the other way. Good luck!" },
+  ]},
 
-  { name: "Enemy Party", task: "Survive 25 seconds of the party",
-    goal: { survive: 25 },
-    setup: m => { m.enemyRate = 3; } },
-
-  { name: "Topsy Turvy", task: "Collect 6 coins upside down",
-    goal: { coins: 6 }, timeLimit: 45,
-    setup: m => { m.upsideDown = true; } },
-
-  { name: "Total Chaos", task: "Score 150 points while the rules keep changing",
-    goal: { points: 150 }, chaos: true },
+  { name: "Chaos Core", background: "#2a0b14", levels: [
+    { name: "Core Breach", task: "Score 120 points while the rules keep changing",
+      goal: { points: 120 }, chaos: true, enemies: 1.3, speed: 1.4, lives: 4,
+      hint: "The rules change every 10 seconds from here on." },
+    { name: "Laser Storm", task: "Survive for 30 seconds",
+      goal: { survive: 30 }, spinners: SPINNERS.two, lasers: LASERS.rows, laserOff: 1.5,
+      hunters: 3, enemies: 1.4, speed: 1.45, lives: 4 },
+    { name: "Tiny Terror", task: "Grab 6 gems and escape in 50 seconds",
+      goal: { gems: 6 }, timeLimit: 50, walls: WALLS.pillars, hunters: 2.5, enemies: 2.4, speed: 1.55, lives: 3,
+      setup: m => { m.playerScale = 0.6; } },
+    { name: "Everything Everywhere", task: "Collect 15 coins in 75 seconds",
+      goal: { coins: 15 }, timeLimit: 75, chaos: true, walls: WALLS.boxes, spinners: SPINNERS.top,
+      hunters: 3, enemies: 1.8, speed: 1.6, lives: 3 },
+    { name: "I Don't Know", task: "Score 250 points. Somehow.",
+      goal: { points: 250 }, chaos: true, spinners: SPINNERS.fast, lasers: LASERS.grid, laserOff: 1.4,
+      hunters: 2.2, enemies: 2.2, speed: 1.7, lives: 3,
+      hint: "The final level. Everything at once." },
+  ]},
 ];
+
+// All levels in one list, each one knowing which world it's in
+const LEVELS = WORLDS.flatMap((w, i) => w.levels.map(l => Object.assign({ world: w, worldNumber: i + 1 }, l)));
 
 // The normal rules (used when no chaos is active)
 function normalMods() {
@@ -150,13 +281,17 @@ let state = "menu";
 let mode = "endless";   // "endless" or "levels"
 let levelIndex = 0;     // which level (0 = level 1)
 let failReason = "";
-let player, enemies, coins, particles;
+let player, enemies, hunters, coins, gems, particles;
+let walls = [], lasers = [], spinners = [], exit = null;
 let score, lives, elapsed, mods, currentEvent;
-let chaosTimer, spawnTimer, coinTimer, invincible, shake;
-let coinsGot, hugs, levelTime;
+let chaosTimer, spawnTimer, coinTimer, hunterTimer, invincible, shake;
+let coinsGot, gemsGot, hugs, levelTime, reachedExit;
 let bannerText = "", bannerTimer = 0;
 let best = loadBest();
 let savedLevel = loadLevel();
+
+function level() { return LEVELS[levelIndex]; }
+function inLevels() { return mode === "levels"; }
 
 // ---------- Keyboard ----------
 const keys = {};
@@ -278,31 +413,109 @@ function saveLevel(n) {
   try { localStorage.setItem("idk-level", String(n)); } catch (e) { /* ignore */ }
 }
 
+// ---------- Walls ----------
+// Is a circle (or square, roughly) at x, y with radius r touching any wall?
+function hitsWall(x, y, r) {
+  return walls.some(([wx, wy, ww, wh]) =>
+    x + r > wx && x - r < wx + ww && y + r > wy && y - r < wy + wh);
+}
+
+// Pushes the player out of any wall they're inside
+function pushPlayerOutOfWalls() {
+  const half = playerSize() / 2;
+  for (const [wx, wy, ww, wh] of walls) {
+    const overlapX = Math.min(player.x + half - wx, wx + ww - (player.x - half));
+    const overlapY = Math.min(player.y + half - wy, wy + wh - (player.y - half));
+    if (overlapX <= 0 || overlapY <= 0) continue;
+    if (overlapX < overlapY) {
+      player.x += player.x < wx + ww / 2 ? -overlapX : overlapX;
+      player.vx = 0;
+    } else {
+      player.y += player.y < wy + wh / 2 ? -overlapY : overlapY;
+      player.vy = 0;
+      player.gvy = 0;
+    }
+  }
+}
+
+// Makes an enemy bounce off walls
+function bounceOffWalls(e) {
+  for (const [wx, wy, ww, wh] of walls) {
+    const overlapX = Math.min(e.x + e.r - wx, wx + ww - (e.x - e.r));
+    const overlapY = Math.min(e.y + e.r - wy, wy + wh - (e.y - e.r));
+    if (overlapX <= 0 || overlapY <= 0) continue;
+    if (overlapX < overlapY) {
+      e.x += e.x < wx + ww / 2 ? -overlapX : overlapX;
+      e.vx = -e.vx;
+    } else {
+      e.y += e.y < wy + wh / 2 ? -overlapY : overlapY;
+      e.vy = -e.vy;
+    }
+  }
+}
+
+// Picks a random spot that isn't inside a wall
+function freeSpot(minX, minY, maxX, maxY, margin, okay = () => true) {
+  for (let i = 0; i < 80; i++) {
+    const x = minX + Math.random() * (maxX - minX);
+    const y = minY + Math.random() * (maxY - minY);
+    if (!hitsWall(x, y, margin) && okay(x, y)) return { x, y };
+  }
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+}
+
 // ---------- Start / chaos ----------
 // Clears the board for a fresh round
 function resetRound() {
+  const L = inLevels() ? level() : null;
   player = { x: W / 2, y: H / 2, vx: 0, vy: 0, gvy: 0 };
   enemies = [];
+  hunters = [];
   coins = [];
+  gems = [];
   particles = [];
+  walls = (L && L.walls) || [];
+  lasers = (L && L.lasers) || [];
+  spinners = (L && L.spinners) || [];
+  exit = null;
   score = 0;
-  lives = SETTINGS.startLives;
+  lives = (L && L.lives) || SETTINGS.startLives;
   elapsed = 0;
   chaosTimer = SETTINGS.chaosEvery;
   spawnTimer = 0;
   coinTimer = 0;
+  hunterTimer = (L && L.hunters) || 0;
   invincible = 0;
   shake = 0;
   coinsGot = 0;
+  gemsGot = 0;
   hugs = 0;
   levelTime = 0;
+  reachedExit = false;
   bannerTimer = 0;
+
+  // Gem levels: place the portal far away, then the gems
+  if (L && L.goal.gems) {
+    exit = freeSpot(60, 100, W - 60, H - 60, 36,
+      (x, y) => Math.hypot(x - player.x, y - player.y) > 320);
+    for (let i = 0; i < L.goal.gems; i++) {
+      gems.push(freeSpot(40, 90, W - 40, H - 40, 18, (x, y) =>
+        Math.hypot(x - player.x, y - player.y) > 90 &&
+        Math.hypot(x - exit.x, y - exit.y) > 60 &&
+        gems.every(g => Math.hypot(x - g.x, y - g.y) > 50)));
+    }
+  }
 }
 
 // The rules before any chaos: normal, plus the current level's changes
 function baseMods() {
   const m = normalMods();
-  if (mode === "levels" && LEVELS[levelIndex].setup) LEVELS[levelIndex].setup(m);
+  if (inLevels()) {
+    const L = level();
+    if (L.enemies !== undefined) m.enemyRate = L.enemies;
+    if (L.speed !== undefined) m.enemySpeed = L.speed;
+    if (L.setup) L.setup(m);
+  }
   return m;
 }
 
@@ -329,20 +542,22 @@ function showLevelIntro(index) {
   }
   levelIndex = index;
   saveLevel(index);
+  mods = normalMods();
   resetRound();
   mods = baseMods();
-  currentEvent = { name: LEVELS[index].name };
+  currentEvent = { name: level().name };
   state = "levelIntro";
 }
 
 function beginLevel() {
   state = "play";
-  showBanner(LEVELS[levelIndex].task);
+  invincible = 1.5; // a moment of safety at the start
+  showBanner(level().task);
   playSound("start");
 }
 
 function chaosIsOn() {
-  return mode === "endless" || LEVELS[levelIndex].chaos;
+  return !inLevels() || level().chaos;
 }
 
 function triggerChaos() {
@@ -367,8 +582,11 @@ function showBanner(text) {
 // ---------- Level goals ----------
 // Returns how the current level's task is going
 function levelProgress() {
-  const L = LEVELS[levelIndex];
-  const g = L.goal;
+  const g = level().goal;
+  if (g.gems) {
+    if (gemsGot < g.gems) return { done: false, text: `Gems: ${gemsGot} / ${g.gems}` };
+    return { done: reachedExit, text: "Portal open! Go!" };
+  }
   if (g.coins)   return { done: coinsGot >= g.coins, text: `Coins: ${coinsGot} / ${g.coins}` };
   if (g.hugs)    return { done: hugs >= g.hugs, text: `Hugs: ${hugs} / ${g.hugs}` };
   if (g.survive) return { done: levelTime >= g.survive, text: `Survive: ${Math.max(0, Math.ceil(g.survive - levelTime))}s` };
@@ -377,7 +595,7 @@ function levelProgress() {
 }
 
 function checkLevel() {
-  const L = LEVELS[levelIndex];
+  const L = level();
   if (levelProgress().done) {
     state = "levelDone";
     burst(player.x, player.y, COLORS.coin, 40);
@@ -399,30 +617,50 @@ function failLevel(reason) {
   playSound("gameOver");
 }
 
+// Something hurt the player
+function hurtPlayer() {
+  if (invincible > 0) return false;
+  lives--;
+  invincible = 1.5;
+  shake = 0.3;
+  burst(player.x, player.y, COLORS.enemy, 24);
+  if (lives <= 0) {
+    if (inLevels()) failLevel("Out of lives!");
+    else gameOver();
+  } else {
+    playSound("hit");
+  }
+  return true;
+}
+
 // ---------- Spawning ----------
+function edgeSpot(r) {
+  const side = Math.floor(Math.random() * 4);
+  if (side === 0) return { x: Math.random() * W, y: -r };
+  if (side === 1) return { x: W + r, y: Math.random() * H };
+  if (side === 2) return { x: Math.random() * W, y: H + r };
+  return { x: -r, y: Math.random() * H };
+}
+
 function spawnEnemy() {
   const r = SETTINGS.enemySize;
-  let x, y;
-  const side = Math.floor(Math.random() * 4);
-  if (side === 0) { x = Math.random() * W; y = -r; }
-  if (side === 1) { x = W + r; y = Math.random() * H; }
-  if (side === 2) { x = Math.random() * W; y = H + r; }
-  if (side === 3) { x = -r; y = Math.random() * H; }
-
+  const { x, y } = edgeSpot(r);
   // Aim roughly at the player
   const angle = Math.atan2(player.y - y, player.x - x) + (Math.random() - 0.5) * 0.8;
   const speed = SETTINGS.enemySpeed * (1 + elapsed / SETTINGS.difficultyRamp);
   enemies.push({ x, y, r, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
 }
 
+function spawnHunter() {
+  const r = 13;
+  const { x, y } = edgeSpot(r);
+  hunters.push({ x, y, r, vx: 0, vy: 0, life: SETTINGS.hunterLife });
+}
+
 function spawnCoin() {
   if (coins.length > 25) return;
-  coins.push({
-    x: 30 + Math.random() * (W - 60),
-    y: 30 + Math.random() * (H - 60),
-    r: 9,
-    life: 8,
-  });
+  const spot = freeSpot(30, 30, W - 30, H - 30, 14);
+  coins.push({ x: spot.x, y: spot.y, r: 9, life: 8 });
 }
 
 function burst(x, y, color, count = 14) {
@@ -459,16 +697,20 @@ function update(realDt) {
 
   updatePlayer(dt);
   updateEnemies(dt);
+  if (state === "play") updateHunters(dt);
+  if (state === "play") updateHazards();
   updateCoins(dt);
+  updateGems();
   updateParticles(dt);
 
-  if (mode === "levels" && state === "play") checkLevel();
+  if (inLevels() && state === "play") checkLevel();
 }
 
 function updatePlayer(dt) {
   let dx = (isDown("arrowright", "d") ? 1 : 0) - (isDown("arrowleft", "a") ? 1 : 0);
   let dy = (isDown("arrowdown", "s") ? 1 : 0) - (isDown("arrowup", "w") ? 1 : 0);
   let pull = 1; // how hard to push toward the target (0 to 1)
+  const half = playerSize() / 2;
 
   if (dx === 0 && dy === 0 && pointer.active) {
     let tx = pointer.x, ty = pointer.y;
@@ -476,10 +718,25 @@ function updatePlayer(dt) {
     if (mods.flipControls) { tx = W - tx; ty = H - ty; } // go to the mirror spot instead
 
     if (!mods.slippery) {
-      // Jump straight to the pointer, no delay
-      const half = playerSize() / 2;
-      player.x = Math.max(half, Math.min(W - half, tx));
-      player.y = Math.max(half, Math.min(H - half, ty));
+      // Jump straight to the pointer, no delay.
+      // With walls, move there in small steps so you slide along walls instead of going through.
+      tx = Math.max(half, Math.min(W - half, tx));
+      ty = Math.max(half, Math.min(H - half, ty));
+      if (walls.length === 0) {
+        player.x = tx;
+        player.y = ty;
+      } else {
+        const steps = Math.ceil(Math.hypot(tx - player.x, ty - player.y) / 6) + 10;
+        for (let i = 0; i < steps; i++) {
+          const ddx = tx - player.x, ddy = ty - player.y;
+          const d = Math.hypot(ddx, ddy);
+          if (d < 0.5) break;
+          const step = Math.min(6, d); // never more than 6 pixels at a time
+          player.x += (ddx / d) * step;
+          player.y += (ddy / d) * step;
+          pushPlayerOutOfWalls();
+        }
+      }
       player.vx = player.vy = player.gvy = 0;
       return;
     }
@@ -510,8 +767,9 @@ function updatePlayer(dt) {
   player.x += player.vx * dt;
   player.y += (player.vy + player.gvy) * dt;
 
+  pushPlayerOutOfWalls();
+
   // Keep inside the screen
-  const half = playerSize() / 2;
   if (player.x < half) { player.x = half; player.vx = 0; }
   if (player.x > W - half) { player.x = W - half; player.vx = 0; }
   if (player.y < half) { player.y = half; player.vy = 0; player.gvy = Math.max(0, player.gvy); }
@@ -525,8 +783,8 @@ function playerSize() {
 function updateEnemies(dt) {
   spawnTimer -= dt;
   if (spawnTimer <= 0) {
-    spawnEnemy();
-    spawnTimer = SETTINGS.enemySpawnEvery / mods.enemyRate;
+    if (mods.enemyRate > 0) spawnEnemy();
+    spawnTimer = mods.enemyRate > 0 ? SETTINGS.enemySpawnEvery / mods.enemyRate : 1;
   }
 
   const half = playerSize() / 2;
@@ -534,6 +792,7 @@ function updateEnemies(dt) {
     const e = enemies[i];
     e.x += e.vx * mods.enemySpeed * dt;
     e.y += e.vy * mods.enemySpeed * dt;
+    if (walls.length) bounceOffWalls(e);
 
     // Gone off screen?
     if (e.x < -80 || e.x > W + 80 || e.y < -80 || e.y > H + 80) {
@@ -549,19 +808,83 @@ function updateEnemies(dt) {
         burst(e.x, e.y, COLORS.friend);
         enemies.splice(i, 1);
         playSound("friend");
-      } else if (invincible <= 0) {
-        lives--;
-        invincible = 1.5;
-        shake = 0.3;
-        burst(player.x, player.y, COLORS.enemy, 24);
+      } else if (hurtPlayer()) {
         enemies.splice(i, 1);
-        if (lives <= 0) {
-          if (mode === "levels") failLevel("Out of lives!");
-          else gameOver();
-          return;
-        }
-        playSound("hit");
+        if (state !== "play") return;
       }
+    }
+  }
+}
+
+// Purple hunters steer toward you, then give up after a while
+function updateHunters(dt) {
+  const L = inLevels() ? level() : null;
+  if (L && L.hunters) {
+    hunterTimer -= dt;
+    if (hunterTimer <= 0) {
+      spawnHunter();
+      hunterTimer = L.hunters;
+    }
+  }
+
+  const half = playerSize() / 2;
+  const speed = SETTINGS.enemySpeed * 0.9 * mods.enemySpeed;
+  for (let i = hunters.length - 1; i >= 0; i--) {
+    const h = hunters[i];
+    h.life -= dt;
+    if (h.life <= 0) { burst(h.x, h.y, COLORS.hunter, 8); hunters.splice(i, 1); continue; }
+
+    const a = Math.atan2(player.y - h.y, player.x - h.x);
+    h.vx += (Math.cos(a) * speed - h.vx) * Math.min(1, 1.6 * dt);
+    h.vy += (Math.sin(a) * speed - h.vy) * Math.min(1, 1.6 * dt);
+    h.x += h.vx * dt;
+    h.y += h.vy * dt;
+    if (walls.length) bounceOffWalls(h);
+
+    if (Math.hypot(h.x - player.x, h.y - player.y) < h.r + half && hurtPlayer()) {
+      hunters.splice(i, 1);
+      if (state !== "play") return;
+    }
+  }
+}
+
+// Is point (px, py) within dist of the line from (x1, y1) to (x2, y2)?
+function nearLine(px, py, x1, y1, x2, y2, dist) {
+  const lx = x2 - x1, ly = y2 - y1;
+  const t = Math.max(0, Math.min(1, ((px - x1) * lx + (py - y1) * ly) / (lx * lx + ly * ly || 1)));
+  return Math.hypot(px - (x1 + t * lx), py - (y1 + t * ly)) < dist;
+}
+
+function laserState(l) {
+  const off = (inLevels() && level().laserOff) || SETTINGS.laserOff;
+  const t = (levelTime + l.offset) % (off + SETTINGS.laserOn);
+  if (t >= off) return "on";
+  if (t >= off - 0.7) return "warning";
+  return "off";
+}
+
+function spinnerArms(s) {
+  const angle = levelTime * s.speed;
+  const arms = [];
+  for (let i = 0; i < (s.arms || 1); i++) {
+    const a = angle + i * Math.PI;
+    arms.push([s.x, s.y, s.x + Math.cos(a) * s.len, s.y + Math.sin(a) * s.len]);
+  }
+  return arms;
+}
+
+function updateHazards() {
+  const reach = playerSize() / 2 + 4;
+  for (const l of lasers) {
+    if (laserState(l) === "on" && nearLine(player.x, player.y, l.x1, l.y1, l.x2, l.y2, reach)) {
+      hurtPlayer();
+      return;
+    }
+  }
+  for (const s of spinners) {
+    if (Math.hypot(player.x - s.x, player.y - s.y) < reach + 10) { hurtPlayer(); return; }
+    for (const [x1, y1, x2, y2] of spinnerArms(s)) {
+      if (nearLine(player.x, player.y, x1, y1, x2, y2, reach)) { hurtPlayer(); return; }
     }
   }
 }
@@ -585,6 +908,23 @@ function updateCoins(dt) {
       coins.splice(i, 1);
       playSound("coin");
     }
+  }
+}
+
+function updateGems() {
+  const half = playerSize() / 2;
+  for (let i = gems.length - 1; i >= 0; i--) {
+    const g = gems[i];
+    if (Math.hypot(g.x - player.x, g.y - player.y) < 12 + half) {
+      gemsGot++;
+      score += SETTINGS.coinPoints;
+      burst(g.x, g.y, COLORS.gem, 14);
+      gems.splice(i, 1);
+      playSound(gems.length === 0 ? "portal" : "gem");
+    }
+  }
+  if (exit && gems.length === 0 && Math.hypot(exit.x - player.x, exit.y - player.y) < 26 + half) {
+    reachedExit = true;
   }
 }
 
@@ -614,7 +954,7 @@ function menuButtons() {
     { x, y: 297, w: bw, h: bh, key: "2", label: "Levels",
       sub: savedLevel > 0
         ? `Continue at level ${savedLevel + 1} of ${LEVELS.length}`
-        : `${LEVELS.length} levels, each with its own task`,
+        : `${LEVELS.length} levels in ${WORLDS.length} worlds, harder every level`,
       action: () => startLevels(savedLevel) },
   ];
   if (savedLevel > 0) {
@@ -630,7 +970,7 @@ function isOver(b) {
 
 // ---------- Drawing ----------
 function draw() {
-  ctx.fillStyle = COLORS.background;
+  ctx.fillStyle = state !== "menu" && inLevels() ? level().world.background : COLORS.background;
   ctx.fillRect(0, 0, W, H);
 
   if (state === "menu") return drawMenu();
@@ -640,15 +980,21 @@ function draw() {
   if (mods.upsideDown) { ctx.translate(0, H); ctx.scale(1, -1); }
 
   drawGrid();
+  drawWalls();
+  drawLasers();
+  drawExit();
+  drawGems();
   drawCoins();
   drawEnemies();
+  drawHunters();
   drawPlayer();
+  drawSpinners();
   drawParticles();
   if (mods.darkness) drawDarkness();
 
   ctx.restore();
 
-  if (mode === "levels") drawLevelHUD(); else drawHUD();
+  if (inLevels()) drawLevelHUD(); else drawHUD();
   drawBanner();
   if (state === "over") drawGameOver();
   if (state === "levelIntro") drawLevelIntro();
@@ -662,6 +1008,132 @@ function drawGrid() {
   ctx.lineWidth = 1;
   for (let x = 0; x <= W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+}
+
+function drawWalls() {
+  for (const [x, y, w, h] of walls) {
+    ctx.fillStyle = COLORS.wall;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  }
+}
+
+function drawLasers() {
+  for (const l of lasers) {
+    const s = laserState(l);
+    ctx.beginPath();
+    ctx.moveTo(l.x1, l.y1);
+    ctx.lineTo(l.x2, l.y2);
+    if (s === "on") {
+      ctx.strokeStyle = COLORS.laser;
+      ctx.lineWidth = 8;
+      ctx.shadowColor = COLORS.laser;
+      ctx.shadowBlur = 18;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    } else {
+      // Faint line, flashing when it's about to switch on
+      const flash = s === "warning" && Math.floor(performance.now() / 90) % 2 === 0;
+      ctx.strokeStyle = flash ? "rgba(255,80,100,0.8)" : "rgba(255,80,100,0.18)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+function drawSpinners() {
+  ctx.strokeStyle = COLORS.spinner;
+  ctx.fillStyle = COLORS.spinner;
+  ctx.shadowColor = COLORS.spinner;
+  ctx.shadowBlur = 14;
+  ctx.lineWidth = 7;
+  ctx.lineCap = "round";
+  for (const s of spinners) {
+    for (const [x1, y1, x2, y2] of spinnerArms(s)) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+  ctx.lineCap = "butt";
+}
+
+function drawExit() {
+  if (!exit) return;
+  const open = gems.length === 0;
+  const t = performance.now() / 1000;
+  ctx.save();
+  ctx.translate(exit.x, exit.y);
+  ctx.lineWidth = 5;
+  if (open) {
+    ctx.strokeStyle = COLORS.portal;
+    ctx.shadowColor = COLORS.portal;
+    ctx.shadowBlur = 22;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 - i * 7, t * (3 + i) + i, t * (3 + i) + i + Math.PI * 1.4);
+      ctx.stroke();
+    }
+  } else {
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+  ctx.shadowBlur = 0;
+}
+
+function drawGems() {
+  const bob = Math.sin(performance.now() / 200) * 3;
+  ctx.fillStyle = COLORS.gem;
+  ctx.shadowColor = COLORS.gem;
+  ctx.shadowBlur = 14;
+  for (const g of gems) {
+    ctx.beginPath();
+    ctx.moveTo(g.x, g.y - 13 + bob);
+    ctx.lineTo(g.x + 10, g.y + bob);
+    ctx.lineTo(g.x, g.y + 13 + bob);
+    ctx.lineTo(g.x - 10, g.y + bob);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+}
+
+function drawHunters() {
+  ctx.fillStyle = COLORS.hunter;
+  ctx.shadowColor = COLORS.hunter;
+  ctx.shadowBlur = 14;
+  for (const h of hunters) {
+    // Fade out in the last second
+    ctx.globalAlpha = Math.min(1, h.life);
+    const a = Math.atan2(h.vy, h.vx);
+    ctx.save();
+    ctx.translate(h.x, h.y);
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(h.r + 4, 0);
+    ctx.lineTo(-h.r, h.r);
+    ctx.lineTo(-h.r * 0.4, 0);
+    ctx.lineTo(-h.r, -h.r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0;
 }
 
 function drawPlayer() {
@@ -678,7 +1150,7 @@ function drawPlayer() {
   ctx.save();
   ctx.translate(player.x, player.y);
   if (mods.upsideDown) ctx.scale(1, -1);
-  ctx.fillStyle = COLORS.background;
+  ctx.fillStyle = "#170096";
   ctx.font = `bold ${Math.round(s * 0.8)}px Trebuchet MS`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -737,6 +1209,13 @@ function text(str, x, y, size, color = COLORS.text, align = "center") {
   ctx.fillText(str, x, y);
 }
 
+// Like text(), but shrinks long lines so they fit on screen
+function fitText(str, x, y, size, color) {
+  ctx.font = `bold ${size}px Trebuchet MS`;
+  const fit = Math.min(size, size * (W - 40) / ctx.measureText(str).width);
+  text(str, x, y, fit, color);
+}
+
 function drawSoundHint() {
   text(muted ? "Sound off (M)" : "Sound on (M)", W - 16, H - 18, 14, "rgba(255,255,255,0.4)", "right");
 }
@@ -750,7 +1229,7 @@ function drawHUD() {
 }
 
 function drawLevelHUD() {
-  const L = LEVELS[levelIndex];
+  const L = level();
   text(`Level ${levelIndex + 1}: ${L.name}`, 16, 24, 20, COLORS.text, "left");
   text("♥".repeat(Math.max(0, lives)), 16, 52, 22, COLORS.enemy, "left");
   text(levelProgress().text, W - 16, 24, 22, COLORS.coin, "right");
@@ -760,18 +1239,15 @@ function drawLevelHUD() {
   } else if (L.chaos) {
     text(`Chaos in ${Math.ceil(chaosTimer)}: ${currentEvent.name}`, W - 16, 52, 16, "rgba(255,255,255,0.6)", "right");
   }
-  text("Esc: menu", 16, H - 18, 14, "rgba(255,255,255,0.4)", "left");
+  text(`World ${L.worldNumber}: ${L.world.name}   ·   Esc: menu`, 16, H - 18, 14, "rgba(255,255,255,0.4)", "left");
   drawSoundHint();
 }
 
 function drawBanner() {
   if (bannerTimer <= 0 || state !== "play") return;
   const grow = Math.min(1, (2.2 - bannerTimer) * 6);
-  // Shrink long messages so they fit on screen
-  ctx.font = "bold 40px Trebuchet MS";
-  const size = Math.min(40, 40 * (W - 40) / ctx.measureText(bannerText).width);
   ctx.globalAlpha = Math.min(1, bannerTimer);
-  text(bannerText, W / 2, H / 2 - 120, size * grow, COLORS.banner);
+  fitText(bannerText, W / 2, H / 2 - 120, 40 * grow, inLevels() ? "rgba(255,255,255,0.85)" : COLORS.banner);
   ctx.globalAlpha = 1;
 }
 
@@ -820,33 +1296,42 @@ function drawGameOver() {
 
 function drawLevelIntro() {
   dim();
-  const L = LEVELS[levelIndex];
-  text(`LEVEL ${levelIndex + 1} of ${LEVELS.length}`, W / 2, H / 2 - 110, 26, COLORS.banner);
-  text(L.name, W / 2, H / 2 - 60, 52, COLORS.player);
-  text(L.task, W / 2, H / 2 + 5, 26, COLORS.coin);
-  if (L.timeLimit) text(`Time limit: ${L.timeLimit} seconds`, W / 2, H / 2 + 42, 18);
-  text("Press SPACE or click to start", W / 2, H / 2 + 110, 22);
-  text("Esc: back to menu", W / 2, H / 2 + 145, 16, "rgba(255,255,255,0.6)");
+  const L = level();
+  text(`WORLD ${L.worldNumber}: ${L.world.name.toUpperCase()}`, W / 2, H / 2 - 150, 20, COLORS.gem);
+  text(`Level ${levelIndex + 1} of ${LEVELS.length}`, W / 2, H / 2 - 118, 20, "rgba(255,255,255,0.7)");
+  fitText(L.name, W / 2, H / 2 - 65, 52, COLORS.player);
+  fitText(L.task, W / 2, H / 2 - 5, 26, COLORS.coin);
+  const extras = [];
+  if (L.timeLimit) extras.push(`Time limit: ${L.timeLimit}s`);
+  extras.push(`Lives: ${L.lives || SETTINGS.startLives}`);
+  text(extras.join("     "), W / 2, H / 2 + 32, 18);
+  if (L.hint) fitText(L.hint, W / 2, H / 2 + 72, 18, COLORS.gem);
+  text("Press SPACE or click to start", W / 2, H / 2 + 125, 22);
+  text("Esc: back to menu", W / 2, H / 2 + 158, 16, "rgba(255,255,255,0.6)");
 }
 
 function drawLevelDone() {
   dim();
-  text("LEVEL COMPLETE!", W / 2, H / 2 - 60, 52, COLORS.friend);
-  text(`Next up: level ${levelIndex + 2}, ${LEVELS[levelIndex + 1].name}`, W / 2, H / 2 + 5, 24);
-  text("Press SPACE or click to continue", W / 2, H / 2 + 80, 22, COLORS.coin);
+  const next = LEVELS[levelIndex + 1];
+  text("LEVEL COMPLETE!", W / 2, H / 2 - 70, 52, COLORS.friend);
+  if (next.worldNumber !== level().worldNumber) {
+    text(`New world: ${next.world.name}!`, W / 2, H / 2 - 10, 28, COLORS.gem);
+  }
+  text(`Next up: level ${levelIndex + 2}, ${next.name}`, W / 2, H / 2 + 30, 22);
+  text("Press SPACE or click to continue", W / 2, H / 2 + 95, 22, COLORS.coin);
 }
 
 function drawLevelFailed() {
   dim();
   text(failReason.toUpperCase(), W / 2, H / 2 - 60, 52, COLORS.enemy);
-  text(`Level ${levelIndex + 1}: ${LEVELS[levelIndex].task}`, W / 2, H / 2 + 5, 22);
+  fitText(`Level ${levelIndex + 1}: ${level().task}`, W / 2, H / 2 + 5, 22, COLORS.text);
   text("Press SPACE or click to try again", W / 2, H / 2 + 80, 22, COLORS.coin);
   text("Esc: back to menu", W / 2, H / 2 + 115, 16, "rgba(255,255,255,0.6)");
 }
 
 function drawWon() {
   dim();
-  text("YOU BEAT EVERY LEVEL!", W / 2, H / 2 - 60, 46, COLORS.coin);
+  text(`YOU BEAT ALL ${LEVELS.length} LEVELS!`, W / 2, H / 2 - 60, 44, COLORS.coin);
   text("How did you do that? I don't know.", W / 2, H / 2 + 5, 24);
   text("Press SPACE or click for the menu", W / 2, H / 2 + 80, 22);
 }
