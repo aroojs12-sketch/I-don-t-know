@@ -41,6 +41,21 @@ const COLORS = {
   wall: "rgba(255,255,255,0.16)",
 };
 
+// ============ AVATARS — pick who you play as! ============
+// Chosen on the menu. Add more animals by copying a line (any emoji works).
+const AVATARS = [
+  { name: "Square",  emoji: null },   // the original "?" square
+  { name: "Cat",     emoji: "🐱" },
+  { name: "Dog",     emoji: "🐶" },
+  { name: "Frog",    emoji: "🐸" },
+  { name: "Bunny",   emoji: "🐰" },
+  { name: "Fox",     emoji: "🦊" },
+  { name: "Panda",   emoji: "🐼" },
+  { name: "Penguin", emoji: "🐧" },
+  { name: "Turtle",  emoji: "🐢" },
+  { name: "Monkey",  emoji: "🐵" },
+];
+
 // ============ SOUNDS — change the beeps! ============
 // Each sound is a list of notes: [frequency (Hz), length (seconds)].
 // "wave" can be "sine", "square", "triangle" or "sawtooth".
@@ -289,6 +304,7 @@ let coinsGot, gemsGot, hugs, levelTime, reachedExit;
 let bannerText = "", bannerTimer = 0;
 let best = loadBest();
 let savedLevel = loadLevel();
+let avatarIndex = loadAvatar();
 
 function level() { return LEVELS[levelIndex]; }
 function inLevels() { return mode === "levels"; }
@@ -314,6 +330,8 @@ function handleKey(k) {
   if (k === "escape" && state !== "menu") { state = "menu"; return; }
 
   if (state === "menu") {
+    if (k === "arrowleft")  setAvatar(avatarIndex - 1);
+    if (k === "arrowright") setAvatar(avatarIndex + 1);
     if (k === "1" || go) startEndless();
     if (k === "2") startLevels(savedLevel);
     if (k === "3" && savedLevel > 0) startLevels(0);
@@ -342,6 +360,8 @@ canvas.addEventListener("pointerdown", e => {
   if (state === "menu") {
     const b = menuButtons().find(b => isOver(b));
     if (b) b.action();
+    const cell = avatarCells().find(c => isOver(c));
+    if (cell) setAvatar(cell.index);
   } else if (state !== "play") {
     handleKey(" "); // a click works like pressing Space
   }
@@ -411,6 +431,17 @@ function loadLevel() {
 function saveLevel(n) {
   savedLevel = n;
   try { localStorage.setItem("idk-level", String(n)); } catch (e) { /* ignore */ }
+}
+function loadAvatar() {
+  try {
+    const n = Number(localStorage.getItem("idk-avatar")) || 0;
+    return n >= 0 && n < AVATARS.length ? n : 0;
+  } catch (e) { return 0; }
+}
+function setAvatar(n) {
+  avatarIndex = (n + AVATARS.length) % AVATARS.length; // wraps around at the ends
+  try { localStorage.setItem("idk-avatar", String(avatarIndex)); } catch (e) { /* ignore */ }
+  playSound("friend");
 }
 
 // ---------- Walls ----------
@@ -947,7 +978,7 @@ function gameOver() {
 
 // ---------- Menu buttons ----------
 function menuButtons() {
-  const bw = 420, bh = 66, x = W / 2 - bw / 2;
+  const bw = 380, bh = 66, x = W / 2 - bw / 2;
   const list = [
     { x, y: 215, w: bw, h: bh, key: "1", label: "Endless Chaos",
       sub: `The original: rules change every ${SETTINGS.chaosEvery} seconds`, action: startEndless },
@@ -962,6 +993,18 @@ function menuButtons() {
       small: true, action: () => startLevels(0) });
   }
   return list;
+}
+
+// The avatar picker on the left side of the menu: 2 columns of boxes
+const AVATAR_PANEL = { x: 14, y: 190, w: 172 };
+function avatarCells() {
+  return AVATARS.map((a, i) => ({
+    index: i,
+    x: AVATAR_PANEL.x + 8 + (i % 2) * 80,
+    y: AVATAR_PANEL.y + 44 + Math.floor(i / 2) * 62,
+    w: 76,
+    h: 58,
+  }));
 }
 
 function isOver(b) {
@@ -1180,23 +1223,71 @@ function drawHunters() {
 function drawPlayer() {
   // Blink while invincible
   if (invincible > 0 && Math.floor(invincible * 10) % 2 === 0) return;
-  const s = playerSize();
-  ctx.fillStyle = COLORS.player;
-  ctx.shadowColor = COLORS.player;
-  ctx.shadowBlur = 15;
-  ctx.fillRect(player.x - s / 2, player.y - s / 2, s, s);
-  ctx.shadowBlur = 0;
-
-  // A "?" face, because the player doesn't know either
   ctx.save();
   ctx.translate(player.x, player.y);
-  if (mods.upsideDown) ctx.scale(1, -1);
-  ctx.fillStyle = "#170096";
-  ctx.font = `bold ${Math.round(s * 0.8)}px Trebuchet MS`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("?", 0, 1);
+  if (mods.upsideDown) ctx.scale(1, -1); // keep the face the right way up
+  drawAvatar(AVATARS[avatarIndex], playerSize());
   ctx.restore();
+}
+
+// Draws an avatar centered at (0, 0). s = size in pixels.
+function drawAvatar(avatar, s) {
+  ctx.shadowColor = COLORS.player;
+  ctx.shadowBlur = 15;
+  if (!avatar.emoji) {
+    // The original square, with a "?" face because the player doesn't know either
+    ctx.fillStyle = COLORS.player;
+    ctx.fillRect(-s / 2, -s / 2, s, s);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#170096";
+    ctx.font = `bold ${Math.round(s * 0.8)}px Trebuchet MS`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("?", 0, 1);
+  } else {
+    // An animal. Drawn a bit bigger than the square because emoji have empty space around them.
+    ctx.fillStyle = "#ffffff"; // emoji take their see-through-ness from this, so keep it solid
+    ctx.font = `${Math.round(s * 1.25)}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(avatar.emoji, 0, s * 0.06);
+  }
+  ctx.shadowBlur = 0;
+}
+
+function drawAvatarPanel() {
+  const p = AVATAR_PANEL;
+  const cells = avatarCells();
+  const last = cells[cells.length - 1];
+  const h = last.y + last.h + 12 - p.y;
+
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.strokeStyle = "rgba(255,255,255,0.2)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(p.x, p.y, p.w, h, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  text("Avatar", p.x + p.w / 2, p.y + 16, 17, COLORS.text);
+  text(`${AVATARS[avatarIndex].name}   ← →`, p.x + p.w / 2, p.y + 34, 13, "rgba(255,255,255,0.6)");
+
+  for (const c of cells) {
+    const chosen = c.index === avatarIndex;
+    const hover = isOver(c);
+    ctx.fillStyle = chosen ? "rgba(224,175,14,0.25)" : hover ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.05)";
+    ctx.strokeStyle = chosen ? COLORS.coin : hover ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.12)";
+    ctx.lineWidth = chosen ? 3 : 1.5;
+    ctx.beginPath();
+    ctx.roundRect(c.x, c.y, c.w, c.h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(c.x + c.w / 2, c.y + c.h / 2);
+    drawAvatar(AVATARS[c.index], 30);
+    ctx.restore();
+  }
 }
 
 function drawEnemies() {
@@ -1313,6 +1404,8 @@ function drawMenu() {
       text(b.sub, W / 2, b.y + 50, 15, "rgba(255,255,255,0.65)");
     }
   }
+
+  drawAvatarPanel();
 
   text("Press 1 or 2, or click a mode", W / 2, 450, 22, COLORS.coin);
   text("Move: arrow keys, WASD, mouse or trackpad", W / 2, 490, 17);

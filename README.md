@@ -16,6 +16,10 @@ You are a blue square with a **?** on it. Dodge the red enemies, grab the yellow
 
 Nothing needs to be installed. You can also open `index.html`, but it needs `game.js` in the same folder.
 
+## Avatars
+
+On the menu, the **Avatar** panel on the left lets you pick who you play as: the original **?** square, or a cat, dog, frog, bunny, fox, panda, penguin, turtle or monkey. Click one, or use the **←** and **→** arrow keys. Your choice is saved and used in both modes. Every avatar is the same size, so the game plays the same whichever you pick.
+
 ## Modes
 
 **1. Endless Chaos** is the original game. Survive as long as you can. Every 10 seconds a random chaos event changes the rules.
@@ -44,6 +48,7 @@ Levels mode has things you won't find in Endless Chaos:
 | Action | Keyboard | Mouse / trackpad |
 | --- | --- | --- |
 | Move | Arrow keys or W A S D | Move the pointer over the game. Your square sits right under it |
+| Choose an avatar (on the menu) | ← or → | Click an avatar |
 | Choose a mode | 1 or 2 (3 restarts levels from level 1) | Click a mode |
 | Start / continue / try again | Space or Enter | Click the game |
 | Back to the menu | Esc | |
@@ -83,6 +88,7 @@ Open `game.js` in any text editor. At the top you'll find:
 
 - **`SETTINGS`**: speed, lives, how often chaos happens, points and more.
 - **`COLORS`**: the colors of everything on screen.
+- **`AVATARS`**: the avatars on the menu. Copy a line and change the name and emoji to add another animal.
 - **`SOUNDS`**: the volume and the beeps for starting, coins, getting hit, hugging a friend, chaos, finishing a level and game over. Each sound is a list of notes (pitch and length), so you can make up your own tunes.
 - **`CHAOS_EVENTS`**: the list of chaos events. Copy a line to add your own.
 - **`WALLS`**, **`LASERS`** and **`SPINNERS`**: the shapes used by levels. Add your own layouts here.
