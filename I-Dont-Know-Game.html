@@ -1572,7 +1572,11 @@ function drawBanner() {
 function drawMenu() {
   drawGrid();
   text("I DON'T KNOW", W / 2, 90, 64, COLORS.player);
-  text("Random Chaos", W / 2, 148, 30, COLORS.banner);
+  // Bright red with a soft glow so it's easy to read, even on a small phone screen
+  ctx.shadowColor = "#ff2a2a";
+  ctx.shadowBlur = 12;
+  text("Random Chaos", W / 2, 148, 32, "#ff3b3b");
+  ctx.shadowBlur = 0;
 
   for (const b of menuButtons()) drawButton(b);
 
