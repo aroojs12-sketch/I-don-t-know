@@ -24,7 +24,7 @@ On the menu, the **Avatar** panel on the left lets you pick who you play as: the
 
 **1. Endless Chaos** is the original game. Survive as long as you can. Every 10 seconds a random chaos event changes the rules.
 
-**2. Levels** has 30 levels in 6 worlds, and every level is harder than the last: faster enemies, more of them, tighter time limits and fewer lives. Each level gives you a task, and you move on when you finish it. If you run out of lives or time, you can try that level again. The game remembers which level you reached, and the menu lets you restart from level 1.
+**2. Levels** has 30 levels in 6 worlds, and every level is harder than the last: faster enemies, more of them, tighter time limits and fewer lives. Each level gives you a task, and you move on when you finish it. If you run out of lives or time, you can try that level again. The game remembers which level you reached. Next time you pick Levels, it asks whether you want to **Continue** from that level or **Start over** from level 1.
 
 Levels mode has things you won't find in Endless Chaos:
 
@@ -49,7 +49,8 @@ Levels mode has things you won't find in Endless Chaos:
 | --- | --- | --- |
 | Move | Arrow keys or W A S D | Move the pointer over the game. Your square sits right under it |
 | Choose an avatar (on the menu) | ← or → | Click an avatar |
-| Choose a mode | 1 or 2 (3 restarts levels from level 1) | Click a mode |
+| Choose a mode | 1 or 2 | Click a mode |
+| Continue or start over (Levels) | 1 or 2 | Click one |
 | Start / continue / try again | Space or Enter | Click the game |
 | Back to the menu | Esc | |
 | Sound on / off | M | |

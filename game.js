@@ -333,8 +333,11 @@ function handleKey(k) {
     if (k === "arrowleft")  setAvatar(avatarIndex - 1);
     if (k === "arrowright") setAvatar(avatarIndex + 1);
     if (k === "1" || go) startEndless();
-    if (k === "2") startLevels(savedLevel);
-    if (k === "3" && savedLevel > 0) startLevels(0);
+    if (k === "2") chooseLevels();
+  }
+  else if (state === "levelChoice") {
+    if (k === "1" || go) startLevels(savedLevel);
+    if (k === "2") startLevels(0);
   }
   else if (state === "over" && go) startEndless();
   else if (state === "levelIntro" && go) beginLevel();
@@ -362,6 +365,9 @@ canvas.addEventListener("pointerdown", e => {
     if (b) b.action();
     const cell = avatarCells().find(c => isOver(c));
     if (cell) setAvatar(cell.index);
+  } else if (state === "levelChoice") {
+    const b = levelChoiceButtons().find(b => isOver(b));
+    if (b) b.action();
   } else if (state !== "play") {
     handleKey(" "); // a click works like pressing Space
   }
@@ -558,6 +564,12 @@ function startEndless() {
   showBanner(currentEvent.name);
   state = "play";
   playSound("start");
+}
+
+// Clicking "Levels": ask whether to continue, unless there's nothing to continue
+function chooseLevels() {
+  if (savedLevel > 0) state = "levelChoice";
+  else startLevels(0);
 }
 
 function startLevels(index) {
@@ -984,15 +996,37 @@ function menuButtons() {
       sub: `The original: rules change every ${SETTINGS.chaosEvery} seconds`, action: startEndless },
     { x, y: 297, w: bw, h: bh, key: "2", label: "Levels",
       sub: savedLevel > 0
-        ? `Continue at level ${savedLevel + 1} of ${LEVELS.length}`
+        ? `Continue at level ${savedLevel + 1} of ${LEVELS.length}, or start over`
         : `${LEVELS.length} levels in ${WORLDS.length} worlds, harder every level`,
-      action: () => startLevels(savedLevel) },
+      action: chooseLevels },
   ];
-  if (savedLevel > 0) {
-    list.push({ x: W / 2 - 130, y: 377, w: 260, h: 34, key: "3", label: "Restart levels from 1",
-      small: true, action: () => startLevels(0) });
-  }
   return list;
+}
+
+// The Continue / Start over screen
+function levelChoiceButtons() {
+  const bw = 420, bh = 76, x = W / 2 - bw / 2;
+  return [
+    { x, y: 230, w: bw, h: bh, key: "1", label: "Continue",
+      sub: `Pick up at level ${savedLevel + 1}: ${LEVELS[savedLevel].name}`,
+      action: () => startLevels(savedLevel) },
+    { x, y: 326, w: bw, h: bh, key: "2", label: "Start over",
+      sub: "Go back to level 1. Your saved progress is reset.",
+      action: () => startLevels(0) },
+  ];
+}
+
+function drawButton(b) {
+  const hover = isOver(b);
+  ctx.fillStyle = hover ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.07)";
+  ctx.strokeStyle = hover ? COLORS.coin : "rgba(255,255,255,0.3)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 12);
+  ctx.fill();
+  ctx.stroke();
+  text(`${b.key}   ${b.label}`, W / 2, b.y + b.h / 2 - 12, 26, hover ? COLORS.coin : COLORS.text);
+  text(b.sub, W / 2, b.y + b.h / 2 + 15, 15, "rgba(255,255,255,0.65)");
 }
 
 // The avatar picker on the left side of the menu: 2 columns of boxes
@@ -1013,10 +1047,12 @@ function isOver(b) {
 
 // ---------- Drawing ----------
 function draw() {
-  ctx.fillStyle = state !== "menu" && inLevels() ? level().world.background : COLORS.background;
+  const onMenu = state === "menu" || state === "levelChoice";
+  ctx.fillStyle = !onMenu && inLevels() ? level().world.background : COLORS.background;
   ctx.fillRect(0, 0, W, H);
 
   if (state === "menu") return drawMenu();
+  if (state === "levelChoice") return drawLevelChoice();
 
   ctx.save();
   if (shake > 0) ctx.translate((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
@@ -1388,22 +1424,7 @@ function drawMenu() {
   text("I DON'T KNOW", W / 2, 90, 64, COLORS.player);
   text("Random Chaos", W / 2, 148, 30, COLORS.banner);
 
-  for (const b of menuButtons()) {
-    const hover = isOver(b);
-    ctx.fillStyle = hover ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.07)";
-    ctx.strokeStyle = hover ? COLORS.coin : "rgba(255,255,255,0.3)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(b.x, b.y, b.w, b.h, 12);
-    ctx.fill();
-    ctx.stroke();
-    if (b.small) {
-      text(`${b.key}   ${b.label}`, W / 2, b.y + b.h / 2, 15, "rgba(255,255,255,0.75)");
-    } else {
-      text(`${b.key}   ${b.label}`, W / 2, b.y + 24, 26, hover ? COLORS.coin : COLORS.text);
-      text(b.sub, W / 2, b.y + 50, 15, "rgba(255,255,255,0.65)");
-    }
-  }
+  for (const b of menuButtons()) drawButton(b);
 
   drawAvatarPanel();
 
@@ -1411,6 +1432,16 @@ function drawMenu() {
   text("Move: arrow keys, WASD, mouse or trackpad", W / 2, 490, 17);
   text("Dodge red, grab yellow coins.", W / 2, 516, 17);
   if (best > 0) text(`Endless best: ${best}`, W / 2, 552, 16, "rgba(255,255,255,0.6)");
+  drawSoundHint();
+}
+
+function drawLevelChoice() {
+  drawGrid();
+  text("LEVELS", W / 2, 110, 52, COLORS.player);
+  text(`You got to level ${savedLevel + 1} of ${LEVELS.length} last time.`, W / 2, 170, 22);
+  for (const b of levelChoiceButtons()) drawButton(b);
+  text("Press 1 or 2, or click one", W / 2, 450, 22, COLORS.coin);
+  text("Esc: back to menu", W / 2, 485, 16, "rgba(255,255,255,0.6)");
   drawSoundHint();
 }
 
