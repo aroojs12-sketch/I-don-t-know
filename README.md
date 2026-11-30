@@ -18,7 +18,12 @@ Nothing needs to be installed. You can also open `index.html`, but it needs `gam
 
 ## Avatars
 
-On the menu, the **Avatar** panel on the left lets you pick who you play as: the original **?** square, or a cat, dog, frog, bunny, fox, panda, penguin, turtle or monkey. Click one, or use the **←** and **→** arrow keys. Your choice is saved and used in both modes. Every avatar is the same size, so the game plays the same whichever you pick.
+On the menu, the **Pick your avatar** panel on the left lets you pick who you play as. There are two pages:
+
+- **Land animals:** the original **?** square, cat, dog, frog, bunny, fox, panda, penguin, turtle and monkey.
+- **Sea creatures:** fish, tropical fish, pufferfish, octopus, squid, crab, lobster, whale, dolphin and shark.
+
+Tap the arrow button under the avatars to slide in the other page. Click an avatar to pick it, or use the **←** and **→** arrow keys, which also move on to the next page. Your choice is saved and used in both modes. Every avatar is the same size, so the game plays the same whichever you pick.
 
 ## Modes
 
@@ -104,7 +109,7 @@ Open `game.js` in any text editor. At the top you'll find:
 
 - **`SETTINGS`**: speed, lives, how often chaos happens, points, strength (how much coins give, how much hits take, and how much you need for a shield), and more.
 - **`COLORS`**: the colors of everything on screen.
-- **`AVATARS`**: the avatars on the menu. Copy a line and change the name and emoji to add another animal.
+- **`AVATAR_PAGES`**: the pages of avatars on the menu (land animals and sea creatures). Each page holds 10. Change the name and emoji on a line to swap an avatar, or add a whole new page.
 - **`SOUNDS`**: the volume and the beeps for starting, coins, getting hit, hugging a friend, chaos, finishing a level and game over. Each sound is a list of notes (pitch and length), so you can make up your own tunes.
 - **`CHAOS_EVENTS`**: the list of chaos events. Copy a line to add your own.
 - **`WALLS`**, **`LASERS`** and **`SPINNERS`**: the shapes used by levels. Add your own layouts here.

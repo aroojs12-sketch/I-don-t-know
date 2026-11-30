@@ -48,19 +48,37 @@ const COLORS = {
 };
 
 // ============ AVATARS — pick who you play as! ============
-// Chosen on the menu. Add more animals by copying a line (any emoji works).
-const AVATARS = [
-  { name: "Square",  emoji: null },   // the original "?" square
-  { name: "Cat",     emoji: "🐱" },
-  { name: "Dog",     emoji: "🐶" },
-  { name: "Frog",    emoji: "🐸" },
-  { name: "Bunny",   emoji: "🐰" },
-  { name: "Fox",     emoji: "🦊" },
-  { name: "Panda",   emoji: "🐼" },
-  { name: "Penguin", emoji: "🐧" },
-  { name: "Turtle",  emoji: "🐢" },
-  { name: "Monkey",  emoji: "🐵" },
+// Chosen on the menu. Each page fills the same 10 boxes; tap the arrow under them to slide to the next page.
+// Add more by copying a line (any emoji works). Keep 10 per page, or add a whole new page.
+const AVATAR_PAGES = [
+  { name: "Land animals", avatars: [
+    { name: "Square",  emoji: null },   // the original "?" square
+    { name: "Cat",     emoji: "🐱" },
+    { name: "Dog",     emoji: "🐶" },
+    { name: "Frog",    emoji: "🐸" },
+    { name: "Bunny",   emoji: "🐰" },
+    { name: "Fox",     emoji: "🦊" },
+    { name: "Panda",   emoji: "🐼" },
+    { name: "Penguin", emoji: "🐧" },
+    { name: "Turtle",  emoji: "🐢" },
+    { name: "Monkey",  emoji: "🐵" },
+  ]},
+  { name: "Sea creatures", avatars: [
+    { name: "Fish",          emoji: "🐟" },
+    { name: "Tropical Fish", emoji: "🐠" },
+    { name: "Pufferfish",    emoji: "🐡" },
+    { name: "Octopus",       emoji: "🐙" },
+    { name: "Squid",         emoji: "🦑" },
+    { name: "Crab",          emoji: "🦀" },
+    { name: "Lobster",       emoji: "🦞" },
+    { name: "Whale",         emoji: "🐳" },
+    { name: "Dolphin",       emoji: "🐬" },
+    { name: "Shark",         emoji: "🦈" },
+  ]},
 ];
+// All avatars in one list (page 1 first, then page 2...)
+const AVATARS = AVATAR_PAGES.flatMap(p => p.avatars);
+const AVATARS_PER_PAGE = 10;
 
 // ============ SOUNDS — change the beeps! ============
 // Each sound is a list of notes: [frequency (Hz), length (seconds)].
@@ -324,6 +342,8 @@ let bannerText = "", bannerTimer = 0;
 let best = loadBest();
 let savedLevel = loadLevel();
 let avatarIndex = loadAvatar();
+let avatarPage = Math.floor(avatarIndex / AVATARS_PER_PAGE); // which page of avatars is showing
+let avatarSlide = null; // { from, dir, start } while a page is sliding in
 
 function level() { return LEVELS[levelIndex]; }
 function inLevels() { return mode === "levels"; }
@@ -387,6 +407,7 @@ canvas.addEventListener("pointerdown", e => {
     if (b) b.action();
     const cell = avatarCells().find(c => isOver(c));
     if (cell) setAvatar(cell.index);
+    if (isOver(avatarPageButton())) changeAvatarPage(avatarPage + 1);
   } else if (state === "levelChoice") {
     const b = levelChoiceButtons().find(b => isOver(b));
     if (b) b.action();
@@ -524,7 +545,11 @@ function loadAvatar() {
   } catch (e) { return 0; }
 }
 function setAvatar(n) {
+  const goingRight = n > avatarIndex;
   avatarIndex = (n + AVATARS.length) % AVATARS.length; // wraps around at the ends
+  // Arrow keys can walk off the end of a page: slide to the page the new avatar is on
+  const page = Math.floor(avatarIndex / AVATARS_PER_PAGE);
+  if (page !== avatarPage) changeAvatarPage(page, goingRight ? 1 : -1);
   try { localStorage.setItem("idk-avatar", String(avatarIndex)); } catch (e) { /* ignore */ }
   playSound("friend");
 }
@@ -1203,14 +1228,37 @@ function drawButton(b) {
 
 // The avatar picker on the left side of the menu: 2 columns of boxes
 const AVATAR_PANEL = { x: 14, y: 190, w: 172 };
-function avatarCells() {
-  return AVATARS.map((a, i) => ({
-    index: i,
-    x: AVATAR_PANEL.x + 8 + (i % 2) * 80,
-    y: AVATAR_PANEL.y + 44 + Math.floor(i / 2) * 62,
-    w: 76,
-    h: 58,
-  }));
+const AVATAR_PAGE_COUNT = Math.ceil(AVATARS.length / AVATARS_PER_PAGE);
+
+// The 10 boxes for one page (the page showing now, unless you pass another one)
+function avatarCells(page = avatarPage) {
+  const cells = [];
+  for (let i = 0; i < AVATARS_PER_PAGE; i++) {
+    const index = page * AVATARS_PER_PAGE + i;
+    if (index >= AVATARS.length) break;
+    cells.push({
+      index,
+      x: AVATAR_PANEL.x + 8 + (i % 2) * 80,
+      y: AVATAR_PANEL.y + 44 + Math.floor(i / 2) * 62,
+      w: 76,
+      h: 58,
+    });
+  }
+  return cells;
+}
+
+// The arrow button under the boxes that slides in the next page
+function avatarPageButton() {
+  return { x: AVATAR_PANEL.x + 8, y: AVATAR_PANEL.y + 44 + 5 * 62 + 2, w: AVATAR_PANEL.w - 16, h: 30 };
+}
+
+// Slide to another page. dir 1 = new page comes in from the right, -1 = from the left.
+function changeAvatarPage(page, dir = 1) {
+  page = (page + AVATAR_PAGE_COUNT) % AVATAR_PAGE_COUNT;
+  if (page === avatarPage) return;
+  avatarSlide = { from: avatarPage, dir, start: performance.now() };
+  avatarPage = page;
+  playSound("friend");
 }
 
 function isOver(b) {
@@ -1545,9 +1593,8 @@ function drawBouncingArrow(x, y, pointUp = false) {
 
 function drawAvatarPanel() {
   const p = AVATAR_PANEL;
-  const cells = avatarCells();
-  const last = cells[cells.length - 1];
-  const h = last.y + last.h + 12 - p.y;
+  const btn = avatarPageButton();
+  const h = btn.y + btn.h + 8 - p.y;
 
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.strokeStyle = "rgba(255,255,255,0.2)";
@@ -1564,19 +1611,63 @@ function drawAvatarPanel() {
   text(AVATARS[avatarIndex].name, p.x + p.w / 2, p.y + 16, 17, COLORS.text);
   text("← → to change", p.x + p.w / 2, p.y + 34, 12, "rgba(255,255,255,0.55)");
 
-  for (const c of cells) {
+  // The boxes. While a page is sliding, the old page slides out and the new one slides in.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(p.x + 4, p.y + 40, p.w - 8, 5 * 62 + 2); // only show boxes inside the panel
+  ctx.clip();
+  let progress = 1;
+  if (avatarSlide) {
+    progress = Math.min(1, (performance.now() - avatarSlide.start) / 320);
+    progress = 1 - Math.pow(1 - progress, 3); // start fast, then ease in
+    if (progress >= 1) avatarSlide = null;
+  }
+  if (avatarSlide) {
+    drawAvatarCells(avatarSlide.from, -avatarSlide.dir * progress * p.w, false);
+    drawAvatarCells(avatarPage, avatarSlide.dir * (1 - progress) * p.w, false);
+  } else {
+    drawAvatarCells(avatarPage, 0, true);
+  }
+  ctx.restore();
+
+  // The arrow button that slides in the next page
+  const next = AVATAR_PAGES[(avatarPage + 1) % AVATAR_PAGE_COUNT];
+  const hover = isOver(btn);
+  ctx.fillStyle = hover ? "rgba(94,234,212,0.3)" : "rgba(94,234,212,0.14)";
+  ctx.strokeStyle = COLORS.gem;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 9);
+  ctx.fill();
+  ctx.stroke();
+  text(next.name, btn.x + btn.w / 2 - 10, btn.y + btn.h / 2, 14, COLORS.gem);
+  // A bouncing arrow pointing right
+  const nudge = Math.sin(performance.now() / 180) * 3;
+  ctx.fillStyle = COLORS.gem;
+  ctx.beginPath();
+  ctx.moveTo(btn.x + btn.w - 22 + nudge, btn.y + 8);
+  ctx.lineTo(btn.x + btn.w - 10 + nudge, btn.y + btn.h / 2);
+  ctx.lineTo(btn.x + btn.w - 22 + nudge, btn.y + btn.h - 8);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Draws one page of avatar boxes, shifted sideways by dx (for the slide)
+function drawAvatarCells(page, dx, allowHover) {
+  for (const c of avatarCells(page)) {
     const chosen = c.index === avatarIndex;
-    const hover = isOver(c);
+    const hover = allowHover && isOver(c);
+    const x = c.x + dx;
     ctx.fillStyle = chosen ? "rgba(224,175,14,0.25)" : hover ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.05)";
     ctx.strokeStyle = chosen ? COLORS.coin : hover ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.12)";
     ctx.lineWidth = chosen ? 3 : 1.5;
     ctx.beginPath();
-    ctx.roundRect(c.x, c.y, c.w, c.h, 10);
+    ctx.roundRect(x, c.y, c.w, c.h, 10);
     ctx.fill();
     ctx.stroke();
 
     ctx.save();
-    ctx.translate(c.x + c.w / 2, c.y + c.h / 2);
+    ctx.translate(x + c.w / 2, c.y + c.h / 2);
     drawAvatar(AVATARS[c.index], 30);
     ctx.restore();
   }
