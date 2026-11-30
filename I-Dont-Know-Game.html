@@ -49,7 +49,9 @@ const SETTINGS = {
   difficultyRamp: 60,      // enemies get faster over time (lower = harder faster)
   hunterLife: 10,          // seconds before a hunter gives up and fades away
   hunterDizzyEvery: 4,     // about how often a hunter's brain gets confused (seconds)
-  hunterDizzyTime: 2.5,    // how long it stays confused, chasing other hunters instead of you
+  hunterDizzyTime: 5,      // the longest two confused hunters chase each other before giving up
+  snapRange: 75,           // Crab: how far its claw snap reaches (pixels)
+  snapCooldown: 1.2,       // Crab: seconds before it can snap again
   laserOff: 2.0,           // seconds a blinking laser is off (levels can change this)
   laserOn: 1.2,            // seconds a blinking laser is on
   levelsPerStrength: 3,    // Levels mode: finish this many levels to start with 1 more strength
@@ -99,7 +101,7 @@ const AVATAR_PAGES = [
     { name: "Pufferfish",    emoji: "🐡" },
     { name: "Octopus",       emoji: "🐙" },
     { name: "Squid",         emoji: "🦑" },
-    { name: "Crab",          emoji: "🦀" },
+    { name: "Crab",          emoji: "🦀", power: "snap" },   // can snap its claws! (Space or click)
     { name: "Lobster",       emoji: "🦞" },
     { name: "Whale",         emoji: "🐳" },
     { name: "Dolphin",       emoji: "🐬" },
@@ -127,6 +129,8 @@ const SOUNDS = {
   hit:      { wave: "square", volume: 0.8, hold: true,
               notes: [[880, 0.06], [698, 0.06], [587, 0.06], [440, 0.06], [392, 0.32, 98]] },
   smash:    { wave: "square",   notes: [[220, 0.04], [440, 0.04], [880, 0.08]] },
+  // The crab snapping its claws: two quick sharp clicks, "snip-snip!"
+  clawSnap: { wave: "square", volume: 1.1, notes: [[2200, 0.025, 900], [0, 0.04], [2600, 0.03, 1000]] },
   // Two confused hunters crash into each other: a cartoon "BONK!"
   bonk:     { wave: "triangle", volume: 1.4, notes: [[700, 0.05, 220], [0, 0.03], [520, 0.16, 160]] },
   friend:   { wave: "sine",     notes: [[523, 0.06], [784, 0.1]] },
@@ -370,6 +374,8 @@ let coinsGot, gemsGot, hugs, levelTime, reachedExit;
 let strength = 0;
 let paused = false;
 let confetti = [];
+let snapReadyIn = 0;   // Crab: seconds until it can snap again
+let snapShow = 0;      // Crab: seconds left of the snap animation
 let bannerText = "", bannerTimer = 0;
 let best = loadBest();
 let savedLevel = loadLevel();
@@ -402,6 +408,9 @@ function handleKey(k) {
 
   // P pauses and continues. While paused, Space or Enter also continue.
   if (state === "play" && (k === "p" || (paused && go))) { togglePause(); return; }
+
+  // Playing as the crab: Space snaps its claws
+  if (state === "play" && k === " ") { trySnap(); return; }
 
   if (state === "menu") {
     if (k === "arrowleft")  setAvatar(avatarIndex - 1);
@@ -445,6 +454,7 @@ canvas.addEventListener("pointerdown", e => {
     if (b) b.action();
   } else if (state === "play") {
     if (isOver(pauseButton()) || (paused && isOver(continueButton()))) togglePause();
+    else trySnap(); // a click or tap snaps the crab's claws (does nothing for other avatars)
   } else {
     handleKey(" "); // a click works like pressing Space
   }
@@ -702,6 +712,7 @@ function startEndless() {
   mode = "endless";
   paused = false;
   confetti = [];
+  snapReadyIn = snapShow = 0;
   resetRound();
   mods = baseMods();
   currentEvent = { name: "Normal... for now" };
@@ -740,6 +751,7 @@ function beginLevel() {
   state = "play";
   paused = false;
   confetti = [];
+  snapReadyIn = snapShow = 0;
   invincible = 1.5; // a moment of safety at the start
   showBanner(level().task);
   playSound("start");
@@ -900,7 +912,7 @@ function spawnHunter() {
   hunters.push({ x, y, r, vx: 0, vy: 0, life: SETTINGS.hunterLife,
     dizzy: 0,                                   // seconds left of being confused
     dizzyIn: nextDizzyTime(),                   // seconds until it gets confused
-    wander: Math.random() * Math.PI * 2 });     // which way it stumbles when confused and alone
+    target: null });                            // the hunter it's confused about and charging at
 }
 
 // A random wait before a hunter's brain gets confused again
@@ -947,6 +959,8 @@ function update(realDt) {
   score += dt; // 1 point per second survived
   invincible -= dt;
   shake = Math.max(0, shake - realDt);
+  snapReadyIn = Math.max(0, snapReadyIn - realDt);
+  snapShow = Math.max(0, snapShow - realDt);
 
   updatePlayer(dt);
   updateEnemies(dt);
@@ -1091,28 +1105,40 @@ function updateHunters(dt) {
     h.life -= dt;
     if (h.life <= 0) { burst(h.x, h.y, COLORS.hunter, 8); hunters.splice(i, 1); continue; }
 
-    // Every few seconds a hunter's brain gets confused for a moment
+    // Every few seconds a hunter's brain gets confused. It mistakes the nearest other hunter
+    // for you, and that hunter gets confused too, so the two charge straight at each other.
     if (h.dizzy > 0) {
       h.dizzy -= dt;
-      if (h.dizzy <= 0) h.dizzyIn = nextDizzyTime();
+      // Its partner is gone (crashed into someone else, or faded away)? Snap out of it.
+      if (h.dizzy <= 0 || !hunters.includes(h.target)) {
+        h.dizzy = 0;
+        h.target = null;
+        h.dizzyIn = nextDizzyTime();
+      }
     } else {
       h.dizzyIn -= dt;
-      if (h.dizzyIn <= 0) h.dizzy = SETTINGS.hunterDizzyTime;
+      if (h.dizzyIn <= 0) {
+        const other = nearestHunter(h, true);
+        if (other) {
+          h.dizzy = other.dizzy = SETTINGS.hunterDizzyTime;
+          h.target = other;
+          other.target = h;
+        } else {
+          h.dizzyIn = 1; // nobody to crash into yet, so it doesn't get confused. Try again soon.
+        }
+      }
     }
 
-    // Normally it chases you. When confused, it mistakes the nearest other hunter for you!
-    // (Alone and confused, it just stumbles around.)
+    // Normally it chases you. When confused, it charges at its partner, aiming where the
+    // partner is heading so it doesn't swerve past it into thin air.
     let a, chase = speed, turn = 1.6;
     if (h.dizzy > 0) {
-      const other = nearestHunter(h);
-      if (other) {
-        a = Math.atan2(other.y - h.y, other.x - h.x);
-      } else {
-        h.wander += (Math.random() - 0.5) * 8 * dt;
-        a = h.wander;
-      }
-      chase = speed * 1.35; // charges a bit faster when confused
-      turn = 2.4;
+      const o = h.target;
+      h.life = Math.max(h.life, 1.2); // don't fade away in the middle of a charge
+      const lead = 0.25; // seconds ahead
+      a = Math.atan2(o.y + o.vy * lead - h.y, o.x + o.vx * lead - h.x);
+      chase = speed * 1.5; // charges faster when confused
+      turn = 7;            // and turns sharply
     } else {
       a = Math.atan2(player.y - h.y, player.x - h.x);
     }
@@ -1137,14 +1163,40 @@ function updateHunters(dt) {
   crashHunters();
 }
 
-function nearestHunter(h) {
+// The closest other hunter. With notDizzy, skip hunters that already have a partner.
+function nearestHunter(h, notDizzy = false) {
   let best = null, bestDist = Infinity;
   for (const o of hunters) {
-    if (o === h) continue;
+    if (o === h || (notDizzy && o.dizzy > 0)) continue;
     const d = Math.hypot(o.x - h.x, o.y - h.y);
     if (d < bestDist) { best = o; bestDist = d; }
   }
   return best;
+}
+
+// ---------- Crab claw snap ----------
+function hasSnap() {
+  return AVATARS[avatarIndex].power === "snap";
+}
+
+// Snap! Knocks out every red enemy and purple arrow close to you.
+function trySnap() {
+  if (!hasSnap() || state !== "play" || paused || snapReadyIn > 0) return;
+  snapReadyIn = SETTINGS.snapCooldown;
+  snapShow = 0.35;
+  playSound("clawSnap");
+  const reach = SETTINGS.snapRange + playerSize() / 2;
+  for (const list of [enemies, hunters]) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const f = list[i];
+      if (list === enemies && mods.friendlyEnemies) continue; // don't snap your friends!
+      if (Math.hypot(f.x - player.x, f.y - player.y) < reach + f.r) {
+        burst(f.x, f.y, "#ff6b35", 16);
+        score += SETTINGS.friendPoints;
+        list.splice(i, 1);
+      }
+    }
+  }
 }
 
 // Two hunters bump into each other (when at least one is confused): BONK! Both are knocked out.
@@ -1153,7 +1205,7 @@ function crashHunters() {
     for (let j = i - 1; j >= 0; j--) {
       const a = hunters[i], b = hunters[j];
       if (!(a.dizzy > 0 || b.dizzy > 0)) continue;
-      if (Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r + 4) continue;
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       burst(mx, my, COLORS.hunter, 20);
       burst(mx, my, "#ffffff", 10);
@@ -1392,6 +1444,7 @@ function draw() {
 
   drawPortalLabel();
   if (inLevels()) drawLevelHUD(); else drawHUD();
+  drawSnapHint();
   drawBanner();
   if (state === "play") {
     if (paused) drawPaused();
@@ -1673,8 +1726,61 @@ function drawPlayer() {
   ctx.save();
   ctx.translate(player.x, player.y);
   if (mods.upsideDown) ctx.scale(1, -1); // keep the face the right way up
-  drawAvatar(AVATARS[avatarIndex], playerSize());
+  drawAvatar(AVATARS[avatarIndex], playerSize() * (snapShow > 0 ? 1.15 : 1)); // puffs up when snapping
+  if (snapShow > 0) drawSnap();
   ctx.restore();
+}
+
+// The crab's snap: claws clamping shut on both sides, an orange ring showing the reach, and "SNAP!"
+function drawSnap() {
+  const p = 1 - snapShow / 0.35;          // 0 at the start of the snap, 1 at the end
+  const reach = SETTINGS.snapRange + playerSize() / 2;
+
+  ctx.save();
+  ctx.globalAlpha = 1 - p;
+  ctx.strokeStyle = "#ff6b35";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, reach * (0.6 + 0.4 * p), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Two claws, one each side, closing fast
+  const open = Math.max(0, 1 - p * 3) * 0.7; // jaws open wide, then snap shut
+  ctx.fillStyle = "#ff4b2b";
+  ctx.shadowColor = "#ff4b2b";
+  ctx.shadowBlur = 10;
+  for (const side of [-1, 1]) {
+    const cx = side * (playerSize() / 2 + 16);
+    for (const jaw of [-1, 1]) {
+      ctx.save();
+      ctx.translate(cx, 0);
+      ctx.scale(side, 1);
+      ctx.rotate(jaw * open);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(10, jaw * -10, 20, jaw * -2);
+      ctx.lineTo(0, jaw * 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.shadowBlur = 0;
+
+  ctx.globalAlpha = 1 - p * 0.5;
+  text("SNAP!", 0, -playerSize() / 2 - 22 - p * 12, 22, "#ffd23f");
+  ctx.globalAlpha = 1;
+}
+
+// Under the game while playing as the crab: is the snap ready?
+function drawSnapHint() {
+  if (!hasSnap() || state !== "play") return;
+  if (snapReadyIn > 0) {
+    text("Claws reloading...", W / 2, H - 18, 14, "rgba(255,255,255,0.45)");
+  } else {
+    text("Space or click: SNAP!", W / 2, H - 18, 14, "#ff8a5c");
+  }
 }
 
 // Draws an avatar centered at (0, 0). s = size in pixels.

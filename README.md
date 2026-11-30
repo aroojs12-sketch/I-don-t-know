@@ -23,6 +23,8 @@ On the menu, the **Pick your avatar** panel on the left lets you pick who you pl
 - **Land animals:** the original **?** square, cat, dog, frog, bunny, fox, panda, penguin, turtle and monkey.
 - **Sea creatures:** fish, tropical fish, pufferfish, octopus, squid, crab, lobster, whale, dolphin and shark.
 
+**The crab 🦀 has a special power:** press **Space** (or click / tap the game) to **SNAP** its claws. Every red enemy and purple arrow close to the crab gets knocked out, and you get 5 points for each. The claws need about a second to reload between snaps, and they never snap green friends.
+
 Tap the arrow button under the avatars to slide in the other page. Click an avatar to pick it, or use the **←** and **→** arrow keys, which also move on to the next page. Your choice is saved and used in both modes. Every avatar is the same size, so the game plays the same whichever you pick.
 
 ## Modes
@@ -47,7 +49,7 @@ Levels mode has things you won't find in Endless Chaos:
 
 - **Gems and portals:** grab every gem to open the green portal, then jump in.
 - **Walls:** nobody can go through them. Enemies bounce off.
-- **Hunters:** purple arrows that chase you, then give up after a while. Every few seconds a hunter's brain gets confused: it turns pink, wobbles, gets dizzy stars over its head, and chases the nearest *other* hunter instead of you. When two hunters crash into each other, **BONK!** Both are knocked out and you get 5 points.
+- **Hunters:** purple arrows that chase you, then give up after a while. Every few seconds two nearby hunters get their brains confused at the same time: they turn pink, wobble, get dizzy stars over their heads, and charge straight at *each other* instead of you. When they crash, **BONK!** Both are knocked out and you get 5 points. A hunter on its own never gets confused, since there's nobody for it to crash into.
 - **Lasers:** dashed lines that flash a warning, then switch on.
 - **Spinners:** orange beams that turn around and never switch off.
 
@@ -69,6 +71,7 @@ Levels mode has things you won't find in Endless Chaos:
 | Choose a mode | 1 or 2 | Click a mode |
 | Continue or start over (Levels) | 1 or 2 | Click one |
 | Start / continue / try again | Space or Enter | Click the game |
+| Snap claws (crab only) | Space | Click or tap the game |
 | Pause / continue | P (Space or Enter also continue) | Click the pause button at the top, or **Continue** |
 | Back to the menu | Esc | |
 | Sound on / off | M | |
