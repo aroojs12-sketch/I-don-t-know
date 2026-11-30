@@ -29,7 +29,7 @@ Tap the arrow button under the avatars to slide in the other page. Click an avat
 
 **1. Endless Chaos** is the original game. Survive as long as you can. Every 10 seconds a random chaos event changes the rules.
 
-**2. Levels** has 30 levels in 6 worlds, and every level is harder than the last: faster enemies, more of them, tighter time limits and fewer lives. Each level gives you a task, and you move on when you finish it. If you run out of lives or time, you can try that level again. The game remembers which level you reached. Next time you pick Levels, it asks whether you want to **Continue** from that level or **Start over** from level 1.
+**2. Levels** has 30 levels in 6 worlds, and every level is harder than the last: faster enemies, more of them, tighter time limits and fewer lives. The final level is the exception: it's the hardest, so it gives you **10 lives**. Each level gives you a task, and you move on when you finish it. If you run out of lives or time, you can try that level again. The game remembers which level you reached. Next time you pick Levels, it asks whether you want to **Continue** from that level or **Start over** from level 1.
 
 ### Strength
 
