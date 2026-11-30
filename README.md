@@ -47,7 +47,7 @@ Levels mode has things you won't find in Endless Chaos:
 
 - **Gems and portals:** grab every gem to open the green portal, then jump in.
 - **Walls:** nobody can go through them. Enemies bounce off.
-- **Hunters:** purple arrows that chase you, then give up after a while.
+- **Hunters:** purple arrows that chase you, then give up after a while. Every few seconds a hunter's brain gets confused: it turns pink, wobbles, gets dizzy stars over its head, and chases the nearest *other* hunter instead of you. When two hunters crash into each other, **BONK!** Both are knocked out and you get 5 points.
 - **Lasers:** dashed lines that flash a warning, then switch on.
 - **Spinners:** orange beams that turn around and never switch off.
 

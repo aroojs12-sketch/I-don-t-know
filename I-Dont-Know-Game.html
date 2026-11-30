@@ -48,6 +48,8 @@ const SETTINGS = {
   friendPoints: 5,         // points for hugging a friendly enemy
   difficultyRamp: 60,      // enemies get faster over time (lower = harder faster)
   hunterLife: 10,          // seconds before a hunter gives up and fades away
+  hunterDizzyEvery: 4,     // about how often a hunter's brain gets confused (seconds)
+  hunterDizzyTime: 2.5,    // how long it stays confused, chasing other hunters instead of you
   laserOff: 2.0,           // seconds a blinking laser is off (levels can change this)
   laserOn: 1.2,            // seconds a blinking laser is on
   levelsPerStrength: 3,    // Levels mode: finish this many levels to start with 1 more strength
@@ -125,6 +127,8 @@ const SOUNDS = {
   hit:      { wave: "square", volume: 0.8, hold: true,
               notes: [[880, 0.06], [698, 0.06], [587, 0.06], [440, 0.06], [392, 0.32, 98]] },
   smash:    { wave: "square",   notes: [[220, 0.04], [440, 0.04], [880, 0.08]] },
+  // Two confused hunters crash into each other: a cartoon "BONK!"
+  bonk:     { wave: "triangle", volume: 1.4, notes: [[700, 0.05, 220], [0, 0.03], [520, 0.16, 160]] },
   friend:   { wave: "sine",     notes: [[523, 0.06], [784, 0.1]] },
   chaos:    { wave: "square",   notes: [[440, 0.07], [370, 0.07], [554, 0.07], [415, 0.07], [660, 0.16]] },
   gameOver: { wave: "triangle", notes: [[392, 0.18], [330, 0.18], [262, 0.18], [196, 0.45]] },
@@ -893,7 +897,15 @@ function spawnEnemy() {
 function spawnHunter() {
   const r = 13;
   const { x, y } = edgeSpot(r);
-  hunters.push({ x, y, r, vx: 0, vy: 0, life: SETTINGS.hunterLife });
+  hunters.push({ x, y, r, vx: 0, vy: 0, life: SETTINGS.hunterLife,
+    dizzy: 0,                                   // seconds left of being confused
+    dizzyIn: nextDizzyTime(),                   // seconds until it gets confused
+    wander: Math.random() * Math.PI * 2 });     // which way it stumbles when confused and alone
+}
+
+// A random wait before a hunter's brain gets confused again
+function nextDizzyTime() {
+  return SETTINGS.hunterDizzyEvery * (0.6 + Math.random() * 0.8);
 }
 
 function spawnCoin() {
@@ -1079,9 +1091,33 @@ function updateHunters(dt) {
     h.life -= dt;
     if (h.life <= 0) { burst(h.x, h.y, COLORS.hunter, 8); hunters.splice(i, 1); continue; }
 
-    const a = Math.atan2(player.y - h.y, player.x - h.x);
-    h.vx += (Math.cos(a) * speed - h.vx) * Math.min(1, 1.6 * dt);
-    h.vy += (Math.sin(a) * speed - h.vy) * Math.min(1, 1.6 * dt);
+    // Every few seconds a hunter's brain gets confused for a moment
+    if (h.dizzy > 0) {
+      h.dizzy -= dt;
+      if (h.dizzy <= 0) h.dizzyIn = nextDizzyTime();
+    } else {
+      h.dizzyIn -= dt;
+      if (h.dizzyIn <= 0) h.dizzy = SETTINGS.hunterDizzyTime;
+    }
+
+    // Normally it chases you. When confused, it mistakes the nearest other hunter for you!
+    // (Alone and confused, it just stumbles around.)
+    let a, chase = speed, turn = 1.6;
+    if (h.dizzy > 0) {
+      const other = nearestHunter(h);
+      if (other) {
+        a = Math.atan2(other.y - h.y, other.x - h.x);
+      } else {
+        h.wander += (Math.random() - 0.5) * 8 * dt;
+        a = h.wander;
+      }
+      chase = speed * 1.35; // charges a bit faster when confused
+      turn = 2.4;
+    } else {
+      a = Math.atan2(player.y - h.y, player.x - h.x);
+    }
+    h.vx += (Math.cos(a) * chase - h.vx) * Math.min(1, turn * dt);
+    h.vy += (Math.sin(a) * chase - h.vy) * Math.min(1, turn * dt);
     h.x += h.vx * dt;
     h.y += h.vy * dt;
     if (walls.length) bounceOffWalls(h);
@@ -1095,6 +1131,39 @@ function updateHunters(dt) {
         hunters.splice(i, 1);
         if (state !== "play") return;
       }
+    }
+  }
+
+  crashHunters();
+}
+
+function nearestHunter(h) {
+  let best = null, bestDist = Infinity;
+  for (const o of hunters) {
+    if (o === h) continue;
+    const d = Math.hypot(o.x - h.x, o.y - h.y);
+    if (d < bestDist) { best = o; bestDist = d; }
+  }
+  return best;
+}
+
+// Two hunters bump into each other (when at least one is confused): BONK! Both are knocked out.
+function crashHunters() {
+  for (let i = hunters.length - 1; i >= 0; i--) {
+    for (let j = i - 1; j >= 0; j--) {
+      const a = hunters[i], b = hunters[j];
+      if (!(a.dizzy > 0 || b.dizzy > 0)) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r) continue;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      burst(mx, my, COLORS.hunter, 20);
+      burst(mx, my, "#ffffff", 10);
+      score += SETTINGS.friendPoints;
+      shake = Math.max(shake, 0.1);
+      playSound("bonk");
+      hunters.splice(i, 1); // i is bigger than j, so remove it first
+      hunters.splice(j, 1);
+      i--;                  // the list just got shorter by two
+      break;
     }
   }
 }
@@ -1545,13 +1614,17 @@ function drawHunters() {
   ctx.fillStyle = COLORS.hunter;
   ctx.shadowColor = COLORS.hunter;
   ctx.shadowBlur = 14;
+  const now = performance.now() / 1000;
   for (const h of hunters) {
     // Fade out in the last second
     ctx.globalAlpha = Math.min(1, h.life);
-    const a = Math.atan2(h.vy, h.vx);
+    const dizzy = h.dizzy > 0;
+    // A confused hunter wobbles from side to side
+    const a = Math.atan2(h.vy, h.vx) + (dizzy ? Math.sin(now * 18) * 0.5 : 0);
     ctx.save();
     ctx.translate(h.x, h.y);
     ctx.rotate(a);
+    ctx.fillStyle = dizzy ? "#f5b8ff" : COLORS.hunter;
     ctx.beginPath();
     ctx.moveTo(h.r + 4, 0);
     ctx.lineTo(-h.r, h.r);
@@ -1560,9 +1633,38 @@ function drawHunters() {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+
+    // Dizzy stars spinning around its head
+    if (dizzy) {
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.translate(h.x, h.y);
+      if (mods.upsideDown) ctx.scale(1, -1); // keep the stars above it on screen
+      for (let s = 0; s < 3; s++) {
+        const sa = now * 6 + (s * Math.PI * 2) / 3;
+        drawStar(Math.cos(sa) * 14, -20 + Math.sin(sa) * 5, 4, "#ffe14d");
+      }
+      ctx.restore();
+    }
   }
   ctx.globalAlpha = 1;
   ctx.shadowBlur = 0;
+}
+
+// A little 4-pointed star (for dizzy hunters)
+function drawStar(x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r * 0.35, y - r * 0.35);
+  ctx.lineTo(x + r, y);
+  ctx.lineTo(x + r * 0.35, y + r * 0.35);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r * 0.35, y + r * 0.35);
+  ctx.lineTo(x - r, y);
+  ctx.lineTo(x - r * 0.35, y - r * 0.35);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function drawPlayer() {
