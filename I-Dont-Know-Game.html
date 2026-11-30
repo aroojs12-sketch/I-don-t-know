@@ -48,8 +48,8 @@ const SETTINGS = {
   friendPoints: 5,         // points for hugging a friendly enemy
   difficultyRamp: 60,      // enemies get faster over time (lower = harder faster)
   hunterLife: 10,          // seconds before a hunter gives up and fades away
-  hunterDizzyEvery: 4,     // about how often a hunter's brain gets confused (seconds)
   hunterDizzyTime: 5,      // the longest two confused hunters chase each other before giving up
+  confuseCooldown: 4,      // seconds before you can confuse the arrows again (C key or button)
   snapRange: 75,           // Crab: how far its claw snap reaches (pixels)
   snapCooldown: 1.2,       // Crab: seconds before it can snap again
   laserOff: 2.0,           // seconds a blinking laser is off (levels can change this)
@@ -131,6 +131,8 @@ const SOUNDS = {
   smash:    { wave: "square",   notes: [[220, 0.04], [440, 0.04], [880, 0.08]] },
   // The crab snapping its claws: two quick sharp clicks, "snip-snip!"
   clawSnap: { wave: "square", volume: 1.1, notes: [[2200, 0.025, 900], [0, 0.04], [2600, 0.03, 1000]] },
+  // You confuse two arrows: a wobbly "woo-ooo"
+  confuse:  { wave: "sine", volume: 1.2, wobble: 14, notes: [[700, 0.22, 350], [350, 0.28, 800]] },
   // Two confused hunters crash into each other: a cartoon "BONK!"
   bonk:     { wave: "triangle", volume: 1.4, notes: [[700, 0.05, 220], [0, 0.03], [520, 0.16, 160]] },
   friend:   { wave: "sine",     notes: [[523, 0.06], [784, 0.1]] },
@@ -255,7 +257,7 @@ const WORLDS = [
   { name: "Hunting Grounds", background: "#3a0f47", levels: [
     { name: "Being Followed", task: "Survive for 20 seconds",
       goal: { survive: 20 }, hunters: 4, enemies: 0.4, speed: 1.1,
-      hint: "New: purple hunters chase you! They give up after a while." },
+      hint: "New: purple arrows chase you! Press C (or the button) to make two of them crash." },
     { name: "Hide and Seek", task: "Grab 4 gems, then reach the portal",
       goal: { gems: 4 }, walls: WALLS.boxes, hunters: 3.5, enemies: 0.6, speed: 1.1,
       hint: "Hunters get stuck on walls. Use that!" },
@@ -376,6 +378,9 @@ let paused = false;
 let confetti = [];
 let snapReadyIn = 0;   // Crab: seconds until it can snap again
 let snapShow = 0;      // Crab: seconds left of the snap animation
+let confuseReadyIn = 0;           // seconds until you can confuse the arrows again
+let confuseShow = null;           // { a, b, t } the two arrows you just confused, for the swirl effect
+let confuseMsg = { text: "", t: 0 }; // a short message near the button
 let bannerText = "", bannerTimer = 0;
 let best = loadBest();
 let savedLevel = loadLevel();
@@ -409,8 +414,9 @@ function handleKey(k) {
   // P pauses and continues. While paused, Space or Enter also continue.
   if (state === "play" && (k === "p" || (paused && go))) { togglePause(); return; }
 
-  // Playing as the crab: Space snaps its claws
-  if (state === "play" && k === " ") { trySnap(); return; }
+  // C confuses the arrows. Space snaps the crab's claws, or confuses the arrows for everyone else.
+  if (state === "play" && k === "c") { confuseArrows(); return; }
+  if (state === "play" && k === " ") { if (hasSnap()) trySnap(); else confuseArrows(); return; }
 
   if (state === "menu") {
     if (k === "arrowleft")  setAvatar(avatarIndex - 1);
@@ -454,6 +460,7 @@ canvas.addEventListener("pointerdown", e => {
     if (b) b.action();
   } else if (state === "play") {
     if (isOver(pauseButton()) || (paused && isOver(continueButton()))) togglePause();
+    else if (confuseAvailable() && isOver(confuseButton())) confuseArrows();
     else trySnap(); // a click or tap snaps the crab's claws (does nothing for other avatars)
   } else {
     handleKey(" "); // a click works like pressing Space
@@ -712,7 +719,8 @@ function startEndless() {
   mode = "endless";
   paused = false;
   confetti = [];
-  snapReadyIn = snapShow = 0;
+  snapReadyIn = snapShow = confuseReadyIn = 0;
+  confuseShow = null;
   resetRound();
   mods = baseMods();
   currentEvent = { name: "Normal... for now" };
@@ -751,7 +759,9 @@ function beginLevel() {
   state = "play";
   paused = false;
   confetti = [];
-  snapReadyIn = snapShow = 0;
+  snapReadyIn = snapShow = confuseReadyIn = 0;
+  confuseShow = null;
+  confuseMsg.t = 0;
   invincible = 1.5; // a moment of safety at the start
   showBanner(level().task);
   playSound("start");
@@ -911,13 +921,7 @@ function spawnHunter() {
   const { x, y } = edgeSpot(r);
   hunters.push({ x, y, r, vx: 0, vy: 0, life: SETTINGS.hunterLife,
     dizzy: 0,                                   // seconds left of being confused
-    dizzyIn: nextDizzyTime(),                   // seconds until it gets confused
     target: null });                            // the hunter it's confused about and charging at
-}
-
-// A random wait before a hunter's brain gets confused again
-function nextDizzyTime() {
-  return SETTINGS.hunterDizzyEvery * (0.6 + Math.random() * 0.8);
 }
 
 function spawnCoin() {
@@ -961,6 +965,9 @@ function update(realDt) {
   shake = Math.max(0, shake - realDt);
   snapReadyIn = Math.max(0, snapReadyIn - realDt);
   snapShow = Math.max(0, snapShow - realDt);
+  confuseReadyIn = Math.max(0, confuseReadyIn - realDt);
+  confuseMsg.t = Math.max(0, confuseMsg.t - realDt);
+  if (confuseShow && (confuseShow.t -= realDt) <= 0) confuseShow = null;
 
   updatePlayer(dt);
   updateEnemies(dt);
@@ -1105,27 +1112,13 @@ function updateHunters(dt) {
     h.life -= dt;
     if (h.life <= 0) { burst(h.x, h.y, COLORS.hunter, 8); hunters.splice(i, 1); continue; }
 
-    // Every few seconds a hunter's brain gets confused. It mistakes the nearest other hunter
-    // for you, and that hunter gets confused too, so the two charge straight at each other.
+    // Confused by you (see confuseArrows): it charges at its partner until they crash.
     if (h.dizzy > 0) {
       h.dizzy -= dt;
       // Its partner is gone (crashed into someone else, or faded away)? Snap out of it.
       if (h.dizzy <= 0 || !hunters.includes(h.target)) {
         h.dizzy = 0;
         h.target = null;
-        h.dizzyIn = nextDizzyTime();
-      }
-    } else {
-      h.dizzyIn -= dt;
-      if (h.dizzyIn <= 0) {
-        const other = nearestHunter(h, true);
-        if (other) {
-          h.dizzy = other.dizzy = SETTINGS.hunterDizzyTime;
-          h.target = other;
-          other.target = h;
-        } else {
-          h.dizzyIn = 1; // nobody to crash into yet, so it doesn't get confused. Try again soon.
-        }
       }
     }
 
@@ -1172,6 +1165,98 @@ function nearestHunter(h, notDizzy = false) {
     if (d < bestDist) { best = o; bestDist = d; }
   }
   return best;
+}
+
+// ---------- Confusing the arrows ----------
+// Only in levels that have purple arrows
+function confuseAvailable() {
+  return state === "play" && inLevels() && (!!level().hunters || hunters.length > 0);
+}
+
+// Confuse the two arrows closest to you: they forget about you and charge at each other.
+function confuseArrows() {
+  if (!confuseAvailable() || paused || confuseReadyIn > 0) return;
+  const free = hunters
+    .filter(h => !(h.dizzy > 0))
+    .sort((p, q) => Math.hypot(p.x - player.x, p.y - player.y) - Math.hypot(q.x - player.x, q.y - player.y));
+  if (free.length < 2) {
+    confuseMsg = { text: "Need 2 arrows to confuse!", t: 1.4 };
+    return; // nothing used up
+  }
+  const [a, b] = free;
+  a.dizzy = b.dizzy = SETTINGS.hunterDizzyTime;
+  a.target = b;
+  b.target = a;
+  confuseReadyIn = SETTINGS.confuseCooldown;
+  confuseShow = { a, b, t: 0.6 };
+  playSound("confuse");
+}
+
+function confuseButton() {
+  return { x: W / 2 - 95, y: H - 64, w: 190, h: 34 };
+}
+
+function drawConfuseButton() {
+  if (!confuseAvailable()) return;
+  const b = confuseButton();
+  const ready = confuseReadyIn <= 0;
+  const hover = isOver(b);
+
+  ctx.fillStyle = hover && ready ? "rgba(232,121,249,0.35)" : "rgba(0,0,0,0.35)";
+  ctx.strokeStyle = ready ? COLORS.hunter : "rgba(232,121,249,0.35)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+  ctx.fill();
+  ctx.stroke();
+  // Recharging: a bar fills up along the bottom
+  if (!ready) {
+    const fill = 1 - confuseReadyIn / SETTINGS.confuseCooldown;
+    ctx.fillStyle = "rgba(232,121,249,0.5)";
+    ctx.fillRect(b.x + 6, b.y + b.h - 6, (b.w - 12) * fill, 3);
+  }
+
+  // A little spinning swirl icon
+  const cx = b.x + 20, cy = b.y + b.h / 2;
+  ctx.strokeStyle = ready ? COLORS.hunter : "rgba(232,121,249,0.4)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const spin = performance.now() / 300;
+  for (let i = 0; i <= 30; i++) {
+    const ang = spin + i * 0.45, rad = i * 0.33;
+    const px = cx + Math.cos(ang) * rad, py = cy + Math.sin(ang) * rad;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  text(ready ? "Confuse arrows (C)" : "Recharging...", b.x + b.w / 2 + 10, cy, 14,
+       ready ? "#f5b8ff" : "rgba(255,255,255,0.45)");
+
+  if (confuseMsg.t > 0) {
+    ctx.globalAlpha = Math.min(1, confuseMsg.t * 2);
+    text(confuseMsg.text, W / 2, b.y - 14, 15, "#f5b8ff");
+    ctx.globalAlpha = 1;
+  }
+}
+
+// Swirly lines from you to the two arrows you just confused
+function drawConfuseSwirl() {
+  if (!confuseShow) return;
+  const { a, b, t } = confuseShow;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, t * 2);
+  ctx.strokeStyle = "#f5b8ff";
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 6]);
+  ctx.lineDashOffset = -performance.now() / 20;
+  for (const h of [a, b]) {
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(h.x, h.y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
 }
 
 // ---------- Crab claw snap ----------
@@ -1435,6 +1520,7 @@ function draw() {
   drawCoins();
   drawEnemies();
   drawHunters();
+  drawConfuseSwirl();
   drawPlayer();
   drawSpinners();
   drawParticles();
@@ -1445,6 +1531,7 @@ function draw() {
   drawPortalLabel();
   if (inLevels()) drawLevelHUD(); else drawHUD();
   drawSnapHint();
+  if (state === "play" && !paused) drawConfuseButton();
   drawBanner();
   if (state === "play") {
     if (paused) drawPaused();

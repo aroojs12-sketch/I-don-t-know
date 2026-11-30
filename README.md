@@ -49,7 +49,7 @@ Levels mode has things you won't find in Endless Chaos:
 
 - **Gems and portals:** grab every gem to open the green portal, then jump in.
 - **Walls:** nobody can go through them. Enemies bounce off.
-- **Hunters:** purple arrows that chase you, then give up after a while. Every few seconds two nearby hunters get their brains confused at the same time: they turn pink, wobble, get dizzy stars over their heads, and charge straight at *each other* instead of you. When they crash, **BONK!** Both are knocked out and you get 5 points. A hunter on its own never gets confused, since there's nobody for it to crash into.
+- **Hunters:** purple arrows that chase you, then give up after a while. **You can confuse them:** press **C** (or **Space**, unless you're the crab), or tap the **Confuse arrows** button at the bottom of the screen. The two arrows closest to you turn pink, wobble, get dizzy stars over their heads, and charge straight at *each other* instead of you. When they crash, **BONK!** Both are knocked out and you get 5 points. It recharges for 4 seconds, and you need at least 2 arrows on screen.
 - **Lasers:** dashed lines that flash a warning, then switch on.
 - **Spinners:** orange beams that turn around and never switch off.
 
@@ -71,6 +71,7 @@ Levels mode has things you won't find in Endless Chaos:
 | Choose a mode | 1 or 2 | Click a mode |
 | Continue or start over (Levels) | 1 or 2 | Click one |
 | Start / continue / try again | Space or Enter | Click the game |
+| Confuse 2 arrows (levels with arrows) | C, or Space if you're not the crab | Tap the **Confuse arrows** button |
 | Snap claws (crab only) | Space | Click or tap the game |
 | Pause / continue | P (Space or Enter also continue) | Click the pause button at the top, or **Continue** |
 | Back to the menu | Esc | |
