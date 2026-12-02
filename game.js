@@ -291,8 +291,8 @@ const WORLDS = [
     { name: "Everything Everywhere", task: "Collect 15 coins in 75 seconds",
       goal: { coins: 15 }, timeLimit: 75, chaos: true, walls: WALLS.boxes, spinners: SPINNERS.top,
       hunters: 3, enemies: 1.8, speed: 1.6, lives: 3 },
-    { name: "I Don't Know", task: "Score 250 points. Somehow.",
-      goal: { points: 250 }, chaos: true, spinners: SPINNERS.fast, lasers: LASERS.grid, laserOff: 1.4,
+    { name: "I Don't Know", task: "Score 150 points. Somehow.",
+      goal: { points: 150 }, chaos: true, spinners: SPINNERS.fast, lasers: LASERS.grid, laserOff: 1.4,
       hunters: 2.2, enemies: 2.2, speed: 1.7, lives: 10, // extra lives for the hardest level
       hint: "The final level. Everything at once." },
   ]},
