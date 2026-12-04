@@ -357,6 +357,8 @@ const W = canvas.width;
 const H = canvas.height;
 
 // state is one of:
+//   "name"        typing your code name (the first page)
+//   "scores"      looking at the scoreboard
 //   "menu"        choosing a mode
 //   "play"        playing
 //   "over"        Endless Chaos game over
@@ -364,7 +366,7 @@ const H = canvas.height;
 //   "levelDone"   level finished
 //   "levelFailed" out of lives or out of time
 //   "won"         every level beaten
-let state = "menu";
+let state = "name";
 let mode = "endless";   // "endless" or "levels"
 let levelIndex = 0;     // which level (0 = level 1)
 let failReason = "";
@@ -373,6 +375,7 @@ let walls = [], lasers = [], spinners = [], exit = null;
 let score, lives, elapsed, mods, currentEvent;
 let chaosTimer, spawnTimer, coinTimer, hunterTimer, invincible, shake;
 let coinsGot, gemsGot, hugs, levelTime, reachedExit;
+let enemyHits = 0;      // how many red enemies and purple arrows you've touched this level
 let strength = 0;
 let paused = false;
 let confetti = [];
@@ -409,6 +412,9 @@ function isDown(...names) { return names.some(n => keys[n]); }
 function handleKey(k) {
   const go = k === " " || k === "enter";
 
+  // The code name page comes first: you can't skip it
+  if (state === "name") { if (k === "enter") submitName(); return; }
+
   if (k === "escape" && state !== "menu") { state = "menu"; paused = false; return; }
 
   // P pauses and continues. While paused, Space or Enter also continue.
@@ -423,6 +429,12 @@ function handleKey(k) {
     if (k === "arrowright") setAvatar(avatarIndex + 1);
     if (k === "1" || go) startEndless();
     if (k === "2") chooseLevels();
+    if (k === "3") showScores();
+  }
+  else if (state === "scores") {
+    if (k === "1" || k === "arrowleft")  scoreTab = "og";
+    if (k === "2" || k === "arrowright") scoreTab = "levels";
+    if (go) state = "menu";
   }
   else if (state === "levelChoice") {
     if (k === "1" || go) startLevels(savedLevel);
@@ -455,6 +467,15 @@ canvas.addEventListener("pointerdown", e => {
     const cell = avatarCells().find(c => isOver(c));
     if (cell) setAvatar(cell.index);
     if (isOver(avatarPageButton())) changeAvatarPage(avatarPage + 1);
+    if (isOver(changeNameButton())) showNamePage();
+  } else if (state === "name") {
+    if (isOver(nameGoButton())) submitName();
+  } else if (state === "scores") {
+    const tab = scoreTabs().find(t => isOver(t));
+    if (tab) scoreTab = tab.id;
+    if (isOver(scoreBackButton())) state = "menu";
+  } else if (onEndScreen() && isOver(endScoresButton())) {
+    showScores(inLevels() ? "levels" : "og");
   } else if (state === "levelChoice") {
     const b = levelChoiceButtons().find(b => isOver(b));
     if (b) b.action();
@@ -603,6 +624,138 @@ function setAvatar(n) {
   playSound("friend");
 }
 
+// ---------- Code name ----------
+const MAX_NAME = 12; // longest code name, in letters
+let playerName = loadName();
+let nameError = "";
+
+function loadName() {
+  try { return cleanName(localStorage.getItem("idk-name") || ""); } catch (e) { return ""; }
+}
+function cleanName(s) {
+  return s.replace(/\s+/g, " ").trim().slice(0, MAX_NAME).trim();
+}
+
+// A real text box on top of the game, so phones bring up their keyboard
+const nameInput = document.createElement("input");
+nameInput.type = "text";
+nameInput.maxLength = MAX_NAME;
+nameInput.autocomplete = "off";
+nameInput.spellcheck = false;
+nameInput.setAttribute("aria-label", "Your code name");
+nameInput.style.cssText = "position:fixed;box-sizing:border-box;display:none;text-align:center;" +
+  "font-family:'Trebuchet MS',sans-serif;font-weight:bold;color:#fff;background:#0d0060;" +
+  "border:3px solid #39ff6a;border-radius:12px;outline:none;padding:0 8px;";
+document.body.appendChild(nameInput);
+// Typing here shouldn't also press game keys (like M for mute)
+nameInput.addEventListener("keydown", e => {
+  e.stopPropagation();
+  if (e.key === "Enter" && !e.isComposing) submitName();
+});
+nameInput.addEventListener("input", () => { nameError = ""; });
+
+function showNamePage() {
+  state = "name";
+  nameError = "";
+  nameInput.value = playerName;
+  placeNameInput();
+  nameInput.focus();
+  nameInput.select();
+}
+
+function submitName() {
+  const name = cleanName(nameInput.value);
+  if (!name) { nameError = "Type a code name first!"; nameInput.focus(); return; }
+  playerName = name;
+  try { localStorage.setItem("idk-name", name); } catch (e) { /* ignore */ }
+  state = "menu";
+  nameInput.blur();
+  placeNameInput();
+  playSound("friend");
+}
+
+// Keeps the text box lined up with the game, and hides it on every other page
+function placeNameInput() {
+  const show = state === "name";
+  nameInput.style.display = show ? "block" : "none";
+  if (!show) return;
+  const rect = canvas.getBoundingClientRect();
+  const scale = rect.width / W;
+  const h = Math.max(40, 60 * scale);
+  const w = Math.max(200, 380 * scale);
+  nameInput.style.width = w + "px";
+  nameInput.style.height = h + "px";
+  nameInput.style.left = rect.left + rect.width / 2 - w / 2 + "px";
+  nameInput.style.top = rect.top + 290 * scale - h / 2 + "px";
+  nameInput.style.fontSize = Math.max(16, 28 * scale) + "px"; // under 16 makes iPhones zoom in
+}
+
+// ---------- Scoreboard ----------
+// Scores are saved in this browser, so each device has its own scoreboard.
+//   og:     [{ name, points }]         each player's best Endless Chaos score
+//   levels: [{ name, times: {0: 12.3} }]  best time for each level finished without touching an enemy
+const TOP_SCORES = 10;
+let scores = loadScores();
+let scoreTab = "og"; // "og" or "levels"
+
+function loadScores() {
+  try {
+    const s = JSON.parse(localStorage.getItem("idk-scores")) || {};
+    return { og: Array.isArray(s.og) ? s.og : [], levels: Array.isArray(s.levels) ? s.levels : [] };
+  } catch (e) { return { og: [], levels: [] }; }
+}
+function saveScores() {
+  try { localStorage.setItem("idk-scores", JSON.stringify(scores)); } catch (e) { /* ignore */ }
+}
+function samePlayer(a, b) { return a.toLowerCase() === b.toLowerCase(); }
+
+// Finds this player's line on a board, or adds one
+function scoreEntry(board, blank) {
+  let entry = board.find(e => samePlayer(e.name, playerName));
+  if (!entry) { entry = Object.assign({ name: playerName }, blank); board.push(entry); }
+  return entry;
+}
+
+function recordPoints(points) {
+  const entry = scoreEntry(scores.og, { points: 0 });
+  entry.points = Math.max(entry.points, points);
+  saveScores();
+}
+
+function recordLevel(index, seconds) {
+  const entry = scoreEntry(scores.levels, { times: {} });
+  entry.times[index] = Math.min(entry.times[index] || Infinity, Math.round(seconds * 10) / 10);
+  saveScores();
+}
+
+// OG: most points first
+function topPoints() {
+  return scores.og.filter(e => e.points > 0).sort((a, b) => b.points - a.points).slice(0, TOP_SCORES);
+}
+
+// Levels: most no-hit levels first. If it's a tie, the fastest total time wins.
+function topLevels() {
+  return scores.levels.map(e => {
+    const times = Object.values(e.times);
+    return { name: e.name, count: times.length, time: times.reduce((sum, t) => sum + t, 0) };
+  }).sort((a, b) => b.count - a.count || a.time - b.time).slice(0, TOP_SCORES);
+}
+
+function formatTime(seconds) {
+  const tenths = Math.round(seconds * 10);
+  const s = (tenths % 600) / 10;
+  return `${Math.floor(tenths / 600)}:${s < 10 ? "0" : ""}${s.toFixed(1)}`;
+}
+
+function showScores(tab = scoreTab) {
+  scoreTab = tab;
+  state = "scores";
+}
+
+function onEndScreen() {
+  return ["over", "levelDone", "levelFailed", "won"].includes(state);
+}
+
 // ---------- Walls ----------
 // Is a circle (or square, roughly) at x, y with radius r touching any wall?
 function hitsWall(x, y, r) {
@@ -680,6 +833,7 @@ function resetRound() {
   coinsGot = 0;
   gemsGot = 0;
   hugs = 0;
+  enemyHits = 0;
   levelTime = 0;
   reachedExit = false;
   bannerTimer = 0;
@@ -809,6 +963,7 @@ function checkLevel() {
   const L = level();
   if (levelProgress().done) {
     state = "levelDone";
+    if (enemyHits === 0) recordLevel(levelIndex, levelTime); // no hits: it counts for the scoreboard
     burst(player.x, player.y, COLORS.coin, 40);
     launchConfetti();
     if (levelIndex + 1 >= LEVELS.length) {
@@ -1311,7 +1466,9 @@ function crashHunters() {
 function shielded() {
   return invincible <= 0 && strength >= SETTINGS.shieldStrength;
 }
+// Called every time a red enemy or purple arrow touches you, shield or not
 function loseStrength() {
+  enemyHits++;
   strength = Math.max(0, strength - SETTINGS.hitStrength);
 }
 function smash(foe) {
@@ -1417,6 +1574,7 @@ function gameOver() {
   playSound("gameOver");
   const final = Math.floor(score);
   if (final > best) { best = final; saveBest(best); }
+  recordPoints(final);
 }
 
 // ---------- Menu buttons ----------
@@ -1430,8 +1588,34 @@ function menuButtons() {
         ? `Continue at level ${savedLevel + 1} of ${LEVELS.length}, or start over`
         : `${LEVELS.length} levels in ${WORLDS.length} worlds, harder every level`,
       action: chooseLevels },
+    { x, y: 379, w: bw, h: bh, key: "3", label: "Scoreboard",
+      sub: `The top ${TOP_SCORES} players for each mode`, action: () => showScores() },
   ];
   return list;
+}
+
+// Smaller buttons with one line of text
+function changeNameButton() { return { x: W - 224, y: 12, w: 212, h: 34 }; }
+function nameGoButton()     { return { x: W / 2 - 120, y: 350, w: 240, h: 60 }; }
+function scoreBackButton()  { return { x: W / 2 - 110, y: 546, w: 220, h: 42 }; }
+function endScoresButton()  { return { x: W / 2 - 110, y: 500, w: 220, h: 44 }; }
+function scoreTabs() {
+  return [
+    { id: "og",     label: "OG",     x: W / 2 - 250, y: 70, w: 240, h: 46 },
+    { id: "levels", label: "Levels", x: W / 2 + 10,  y: 70, w: 240, h: 46 },
+  ];
+}
+
+function drawSmallButton(b, label, size, chosen = false) {
+  const lit = chosen || isOver(b);
+  ctx.fillStyle = chosen ? "rgba(224,175,14,0.25)" : lit ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.08)";
+  ctx.strokeStyle = lit ? COLORS.coin : "rgba(255,255,255,0.35)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+  ctx.fill();
+  ctx.stroke();
+  text(label, b.x + b.w / 2, b.y + b.h / 2, size, lit ? COLORS.coin : COLORS.text);
 }
 
 // The Continue / Start over screen
@@ -1501,10 +1685,13 @@ function isOver(b) {
 
 // ---------- Drawing ----------
 function draw() {
-  const onMenu = state === "menu" || state === "levelChoice";
+  placeNameInput();
+  const onMenu = ["name", "menu", "scores", "levelChoice"].includes(state);
   ctx.fillStyle = !onMenu && inLevels() ? level().world.background : COLORS.background;
   ctx.fillRect(0, 0, W, H);
 
+  if (state === "name") return drawNamePage();
+  if (state === "scores") return drawScores();
   if (state === "menu") return drawMenu();
   if (state === "levelChoice") return drawLevelChoice();
 
@@ -1542,6 +1729,7 @@ function draw() {
   if (state === "levelDone") drawLevelDone();
   if (state === "levelFailed") drawLevelFailed();
   if (state === "won") drawWon();
+  if (onEndScreen()) drawSmallButton(endScoresButton(), "See scoreboard", 20);
   drawConfetti(); // on top of everything
 }
 
@@ -2132,10 +2320,63 @@ function drawMenu() {
 
   drawAvatarPanel();
 
-  text("Move: arrow keys, WASD, mouse or trackpad", W / 2, 420, 17);
-  text("Dodge red, grab yellow coins.", W / 2, 446, 17);
-  if (best > 0) text(`Endless best: ${best}`, W / 2, 482, 16, "rgba(255,255,255,0.6)");
+  drawSmallButton(changeNameButton(), `${playerName} (change)`, 15);
+
+  text("Move: arrow keys, WASD, mouse or trackpad", W / 2, 480, 17);
+  text("Dodge red, grab yellow coins.", W / 2, 506, 17);
+  if (best > 0) text(`Endless best: ${best}`, W / 2, 540, 16, "rgba(255,255,255,0.6)");
   drawSoundHint();
+}
+
+// The first page: choose your code name. The text box itself is nameInput.
+function drawNamePage() {
+  drawGrid();
+  text("I DON'T KNOW", W / 2, 90, 64, COLORS.player);
+  text("What's your code name?", W / 2, 180, 34, COLORS.coin);
+  text("It goes on the scoreboard. Make one up, don't use your real name!", W / 2, 222, 18);
+  drawSmallButton(nameGoButton(), "Let's go!", 28);
+  if (nameError) text(nameError, W / 2, 445, 22, "#ff8a9d");
+}
+
+function drawScores() {
+  drawGrid();
+  text("SCOREBOARD", W / 2, 38, 40, COLORS.player);
+  for (const t of scoreTabs()) drawSmallButton(t, t.label, 24, t.id === scoreTab);
+
+  const og = scoreTab === "og";
+  const rows = og ? topPoints() : topLevels();
+  const grey = "rgba(255,255,255,0.65)";
+  text("Player", 150, 140, 16, grey, "left");
+  if (og) {
+    text("Points", 700, 140, 16, grey, "right");
+  } else {
+    text("No-hit levels", 530, 140, 16, grey, "right");
+    text("Total time", 700, 140, 16, grey, "right");
+  }
+
+  for (let i = 0; i < TOP_SCORES; i++) {
+    const y = 172 + i * 34, row = rows[i];
+    const you = row && samePlayer(row.name, playerName);
+    if (you) {
+      ctx.fillStyle = "rgba(224,175,14,0.22)";
+      ctx.fillRect(84, y - 16, 632, 32);
+    }
+    const color = you ? COLORS.coin : row ? COLORS.text : "rgba(255,255,255,0.25)";
+    text(`${i + 1}.`, 130, y, 21, color, "right");
+    text(row ? row.name : "---", 150, y, 21, color, "left");
+    if (!row) continue;
+    if (og) {
+      text(String(row.points), 700, y, 21, color, "right");
+    } else {
+      text(String(row.count), 530, y, 21, color, "right");
+      text(formatTime(row.time), 700, y, 21, color, "right");
+    }
+  }
+
+  text(og ? "Your best Endless Chaos score. Players on this device."
+          : "Finish levels without touching enemies. Ties: fastest wins. Players on this device.",
+       W / 2, 522, 15, grey);
+  drawSmallButton(scoreBackButton(), "Back to menu", 20);
 }
 
 // The small button at the top: two bars while playing, a ▶ triangle while paused
@@ -2234,6 +2475,7 @@ function drawLevelDone() {
   dim();
   const next = LEVELS[levelIndex + 1];
   text("LEVEL COMPLETE!", W / 2, H / 2 - 70, 52, COLORS.friend);
+  if (enemyHits === 0) text(`NO HITS in ${formatTime(levelTime)}! Added to the scoreboard`, W / 2, H / 2 - 122, 20, COLORS.coin);
   if (next.worldNumber !== level().worldNumber) {
     text(`New world: ${next.world.name}!`, W / 2, H / 2 - 10, 28, COLORS.gem);
   }
@@ -2261,6 +2503,7 @@ function drawWon() {
 }
 
 // ---------- Main loop ----------
+showNamePage(); // the game opens on the code name page
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);

@@ -12,9 +12,20 @@ You are a blue square with a **?** on it. Dodge the red enemies, grab the yellow
 
 1. Download this repository (green **Code** button → **Download ZIP**) and unzip it.
 2. Double-click **`I-Dont-Know-Game.html`**. It opens in your web browser.
-3. Pick a mode: press **1** or **2**, or click one.
+3. Type a code name, then pick a mode: press **1** or **2**, or click one.
 
 Nothing needs to be installed. You can also open `index.html`, but it needs `game.js` in the same folder.
+
+## Code names and the scoreboard
+
+The game starts by asking for your **code name** (up to 12 letters). Make one up instead of using your real name. To switch players, click your name at the top right of the menu.
+
+Press **3** or click **Scoreboard** on the menu to see the top 10 players. Each mode has its own board:
+
+- **OG (Endless Chaos):** ranked by each player's best points.
+- **Levels:** ranked by how many levels you finished without touching a red enemy or purple arrow. A touch counts even if your shield smashes it. If players are tied, the fastest total time wins.
+
+Scores are saved in your browser, so each device has its own scoreboard.
 
 ## Avatars
 
@@ -69,6 +80,7 @@ Levels mode has things you won't find in Endless Chaos:
 | Move | Arrow keys or W A S D | Move the pointer over the game. Your square sits right under it |
 | Choose an avatar (on the menu) | ← or → | Click an avatar |
 | Choose a mode | 1 or 2 | Click a mode |
+| See the scoreboard (on the menu) | 3 | Click **Scoreboard** |
 | Continue or start over (Levels) | 1 or 2 | Click one |
 | Start / continue / try again | Space or Enter | Click the game |
 | Confuse 2 arrows (levels with arrows) | C, or Space if you're not the crab | Tap the **Confuse arrows** button |
