@@ -12,15 +12,23 @@ You are a blue square with a **?** on it. Dodge the red enemies, grab the yellow
 
 1. Download this repository (green **Code** button → **Download ZIP**) and unzip it.
 2. Double-click **`I-Dont-Know-Game.html`**. It opens in your web browser.
-3. Type a code name, then pick a mode: press **1** or **2**, or click one.
+3. Type a code name, then pick a mode: press **1**, **2** or **3**, or click one.
 
 Nothing needs to be installed. You can also open `index.html`, but it needs `game.js` in the same folder.
+
+## Player World
+
+**3. Player World** plays like Endless Chaos, but the world is a 3 × 3 grid of 9 rooms, each with its own name, color and walls. Walk into a glowing green **door** at the edge of the screen to go to the room next door. The name of that room is written beside the door, and a little map in the bottom right shows where you are. Each room starts without enemies or coins, and you get a moment of safety when you walk in.
+
+**The chaos is the same for everyone.** It's worked out from the clock, so every player in Player World gets the same chaos event at the same moment, on any device.
+
+**Seeing other players** is built in, but it needs the game to be online first (a free Firebase database). Until then the game says *"Other players: not online yet"*. Player World scores don't go on the scoreboard.
 
 ## Code names and the scoreboard
 
 The game starts by asking for your **code name** (up to 12 letters). Make one up instead of using your real name. To switch players, click your name at the top right of the menu.
 
-Press **3** or click **Scoreboard** on the menu to see the top 10 players. Each mode has its own board:
+Press **4** or click **Scoreboard** on the menu to see the top 10 players. Each mode has its own board:
 
 - **OG (Endless Chaos):** ranked by each player's best points.
 - **Levels:** ranked by how many levels you finished without touching a red enemy or purple arrow. A touch counts even if your shield smashes it. If players are tied, the fastest total time wins.
@@ -79,8 +87,9 @@ Levels mode has things you won't find in Endless Chaos:
 | --- | --- | --- |
 | Move | Arrow keys or W A S D | Move the pointer over the game. Your square sits right under it |
 | Choose an avatar (on the menu) | ← or → | Click an avatar |
-| Choose a mode | 1 or 2 | Click a mode |
-| See the scoreboard (on the menu) | 3 | Click **Scoreboard** |
+| Choose a mode | 1, 2 or 3 | Click a mode |
+| Player World (on the menu) | 3 | Click **Player World** |
+| See the scoreboard (on the menu) | 4 | Click **Scoreboard** |
 | Continue or start over (Levels) | 1 or 2 | Click one |
 | Start / continue / try again | Space or Enter | Click the game |
 | Confuse 2 arrows (levels with arrows) | C, or Space if you're not the crab | Tap the **Confuse arrows** button |

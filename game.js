@@ -298,6 +298,22 @@ const WORLDS = [
   ]},
 ];
 
+// ============ PLAYER WORLD — the rooms. Change them! ============
+// A 3 x 3 grid of rooms. Walk through a glowing door at the edge to go to the room next door.
+// Each room has a name, a background color and walls (from WALLS above, or [] for none).
+// Pick walls that leave the middle of each edge open, so the doors can be reached.
+const WORLD_ROOMS = [
+  [ { name: "Ice Cave",    background: "#0b2f45", walls: WALLS.pillars },
+    { name: "Sky Deck",    background: "#1d3b6b", walls: [] },
+    { name: "Moon Garden", background: "#26204a", walls: WALLS.boxes } ],
+  [ { name: "Jungle",      background: "#14532d", walls: WALLS.boxes },
+    { name: "The Plaza",   background: "#170096", walls: [] },          // you start here
+    { name: "Lava Room",   background: "#4a1206", walls: WALLS.zigzag } ],
+  [ { name: "Candy Land",  background: "#5a1e4a", walls: [] },
+    { name: "Factory",     background: "#3b2a1a", walls: WALLS.pillars },
+    { name: "Deep Sea",    background: "#06283d", walls: WALLS.zigzag } ],
+];
+
 // All levels in one list, each one knowing which world it's in
 const LEVELS = WORLDS.flatMap((w, i) => w.levels.map(l => Object.assign({ world: w, worldNumber: i + 1 }, l)));
 
@@ -365,6 +381,7 @@ let avatarSlide = null; // { from, dir, start } while a page is sliding in
 
 function level() { return LEVELS[levelIndex]; }
 function inLevels() { return mode === "levels"; }
+function inWorld() { return mode === "world"; }
 
 // ---------- Keyboard ----------
 const keys = {};
@@ -401,7 +418,8 @@ function handleKey(k) {
     if (k === "arrowright") setAvatar(avatarIndex + 1);
     if (k === "1" || go) startEndless();
     if (k === "2") chooseLevels();
-    if (k === "3") showScores();
+    if (k === "3") startWorld();
+    if (k === "4") showScores();
   }
   else if (state === "scores") {
     if (k === "1" || k === "arrowleft")  scoreTab = "og";
@@ -412,7 +430,7 @@ function handleKey(k) {
     if (k === "1" || go) startLevels(savedLevel);
     if (k === "2") startLevels(0);
   }
-  else if (state === "over" && go) startEndless();
+  else if (state === "over" && go) { if (inWorld()) startWorld(); else startEndless(); }
   else if (state === "levelIntro" && go) beginLevel();
   else if (state === "levelDone" && go) showLevelIntro(levelIndex + 1);
   else if (state === "levelFailed" && go) showLevelIntro(levelIndex);
@@ -428,10 +446,17 @@ function updatePointer(e) {
   const rect = canvas.getBoundingClientRect();
   pointer.x = (e.clientX - rect.left) * (W / rect.width);
   pointer.y = (e.clientY - rect.top) * (H / rect.height);
+  // Just came through a door in Player World? Wait until the mouse moves away from the
+  // door, or you'd follow it straight back through.
+  if (pointerParked) {
+    if (Math.hypot(pointer.x - pointerParked.x, pointer.y - pointerParked.y) < 150) return;
+    pointerParked = null;
+  }
   pointer.active = true;
 }
 canvas.addEventListener("pointermove", updatePointer);
 canvas.addEventListener("pointerdown", e => {
+  pointerParked = null; // a click or tap always counts
   updatePointer(e);
   if (state === "menu") {
     const b = menuButtons().find(b => isOver(b));
@@ -855,6 +880,169 @@ function startEndless() {
   playSound("start");
 }
 
+// ---------- Player World ----------
+// Like Endless Chaos, but spread over rooms. The chaos follows the clock, so every
+// player in the world gets the same chaos event at the same moment.
+let room = { col: 1, row: 1 };   // which room you're in (column, row)
+let doorWait = 0;                 // a short wait after going through a door
+let pointerParked = null;         // after a door, the mouse must move a bit before you follow it again
+let worldSlot = -1;               // which 10-second chaos slot the world is in
+
+function worldRoom(col = room.col, row = room.row) {
+  return (WORLD_ROOMS[row] || [])[col] || null;
+}
+
+function startWorld() {
+  mode = "world";
+  paused = false;
+  confetti = [];
+  snapReadyIn = snapShow = confuseReadyIn = 0;
+  confuseShow = null;
+  resetRound();
+  room = { col: 1, row: 1 };
+  walls = worldRoom().walls;
+  worldSlot = -1;
+  updateWorldChaos(); // join whatever chaos the world is having right now
+  state = "play";
+  playSound("start");
+}
+
+// Doors: a glowing gap in the middle of each edge that has a room behind it
+const DOOR = 110; // how wide a door is
+function doors() {
+  const list = [];
+  const add = (dc, dr, x, y, w, h) => {
+    const next = worldRoom(room.col + dc, room.row + dr);
+    if (next) list.push({ dc, dr, x, y, w, h, next });
+  };
+  add(-1, 0, 0, H / 2 - DOOR / 2, 12, DOOR);        // left
+  add(1, 0, W - 12, H / 2 - DOOR / 2, 12, DOOR);    // right
+  add(0, -1, W / 2 + 70, 0, DOOR, 12);              // top (beside the pause button)
+  add(0, 1, W / 2 + 70, H - 12, DOOR, 12);          // bottom
+  return list;
+}
+
+function checkDoors() {
+  if (doorWait > 0) return;
+  const half = playerSize() / 2;
+  for (const d of doors()) {
+    const touching = player.x + half >= d.x && player.x - half <= d.x + d.w &&
+                     player.y + half >= d.y && player.y - half <= d.y + d.h;
+    if (touching) { goThroughDoor(d); return; }
+  }
+}
+
+function goThroughDoor(d) {
+  room = { col: room.col + d.dc, row: room.row + d.dr };
+  walls = worldRoom().walls;
+  // Come out of the matching door on the other side
+  if (d.dc === -1) player.x = W - 50;
+  if (d.dc === 1)  player.x = 50;
+  if (d.dr === -1) player.y = H - 50;
+  if (d.dr === 1)  player.y = 50;
+  player.vx = player.vy = player.gvy = 0;
+  pushPlayerOutOfWalls();
+  // A fresh room: no enemies or coins from the last one
+  enemies = [];
+  coins = [];
+  hunters = [];
+  spawnTimer = 1;
+  invincible = Math.max(invincible, 1); // a moment of safety when you walk in
+  doorWait = 0.4;
+  if (pointer.active) { pointerParked = { x: pointer.x, y: pointer.y }; pointer.active = false; }
+  showBanner(worldRoom().name);
+  playSound("portal");
+}
+
+// The same "random" chaos for everyone: it's worked out from the clock
+function worldChaosIndex(slot) {
+  let x = (slot * 2654435761) >>> 0;
+  x = (x ^ (x >>> 15)) >>> 0;
+  x = Math.imul(x, 2246822519) >>> 0;
+  x = (x ^ (x >>> 13)) >>> 0;
+  return x % CHAOS_EVENTS.length;
+}
+function updateWorldChaos() {
+  const every = SETTINGS.chaosEvery * 1000;
+  const now = Date.now();
+  const slot = Math.floor(now / every);
+  chaosTimer = (every - (now % every)) / 1000;
+  if (slot === worldSlot) return;
+  worldSlot = slot;
+  let i = worldChaosIndex(slot);
+  if (i === worldChaosIndex(slot - 1)) i = (i + 1) % CHAOS_EVENTS.length; // never the same twice in a row
+  applyChaos(CHAOS_EVENTS[i]);
+}
+
+// ---------- Other players (switches on once the game is online) ----------
+// Each other player: { name, avatar (avatar number), x, y, col, row }
+// This list stays empty until the game is connected to the online database.
+let otherPlayers = [];
+
+function otherPlayersHere() {
+  return otherPlayers.filter(p => p.col === room.col && p.row === room.row);
+}
+
+function drawOtherPlayers() {
+  for (const p of otherPlayersHere()) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (mods.upsideDown) ctx.scale(1, -1);
+    ctx.globalAlpha = 0.85;
+    drawAvatar(AVATARS[p.avatar] || AVATARS[0], SETTINGS.playerSize);
+    ctx.globalAlpha = 1;
+    text(p.name, 0, -SETTINGS.playerSize / 2 - 12, 13, "#ffffff");
+    ctx.restore();
+  }
+}
+
+function drawDoors() {
+  const t = performance.now() / 1000;
+  for (const d of doors()) {
+    ctx.save();
+    ctx.fillStyle = `rgba(163,255,143,${0.35 + Math.sin(t * 4) * 0.15})`;
+    ctx.shadowColor = COLORS.portal;
+    ctx.shadowBlur = 18;
+    ctx.fillRect(d.x, d.y, d.w, d.h);
+    ctx.restore();
+  }
+}
+
+// The names of the rooms next door, beside each door (drawn the right way up)
+function drawDoorLabels() {
+  for (const d of doors()) {
+    let x = d.x + d.w / 2, y = d.y + d.h / 2;
+    if (mods.upsideDown) y = H - y;
+    let align = "center";
+    if (d.dc === -1) { x = 20; align = "left"; }
+    if (d.dc === 1)  { x = W - 20; align = "right"; }
+    if (d.dr !== 0)  y += (y < H / 2 ? 24 : -24);
+    const arrow = d.dc === -1 ? "← " : "";
+    const after = d.dc === 1 ? " →" : "";
+    text(`${arrow}${d.next.name}${after}`, x, y, 13, "rgba(200,255,190,0.8)", align);
+  }
+}
+
+// A little map of the 3 x 3 rooms, bottom right. You're the bright one.
+function drawWorldHUD() {
+  const size = 14, gap = 3;
+  const cols = WORLD_ROOMS[0].length, rows = WORLD_ROOMS.length;
+  const x0 = W - 16 - cols * (size + gap), y0 = H - 40 - rows * (size + gap);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const here = r === room.row && c === room.col;
+      const busy = otherPlayers.some(p => p.col === c && p.row === r);
+      ctx.fillStyle = here ? COLORS.coin : busy ? COLORS.friend : "rgba(255,255,255,0.18)";
+      ctx.fillRect(x0 + c * (size + gap), y0 + r * (size + gap), size, size);
+    }
+  }
+  text(worldRoom().name, W - 16, y0 - 12, 14, COLORS.coin, "right");
+  const others = otherPlayersHere().length;
+  text(others ? `${others} other player${others > 1 ? "s" : ""} here`
+              : "Other players: not online yet",
+       16, H - 18, 13, "rgba(255,255,255,0.5)", "left");
+}
+
 // Clicking "Levels": ask whether to continue, unless there's nothing to continue
 function chooseLevels() {
   if (savedLevel > 0) state = "levelChoice";
@@ -903,6 +1091,10 @@ function triggerChaos() {
     next = CHAOS_EVENTS[Math.floor(Math.random() * CHAOS_EVENTS.length)];
   } while (CHAOS_EVENTS.length > 1 && next === currentEvent);
 
+  applyChaos(next);
+}
+
+function applyChaos(next) {
   currentEvent = next;
   mods = baseMods();
   next.apply(mods);
@@ -1076,7 +1268,9 @@ function update(realDt) {
   }
 
   // Chaos timer uses real time so slow-mo doesn't make it last longer
-  if (chaosIsOn()) {
+  if (inWorld()) {
+    updateWorldChaos(); // follows the clock, the same for everyone
+  } else if (chaosIsOn()) {
     chaosTimer -= realDt;
     if (chaosTimer <= 0) {
       triggerChaos();
@@ -1097,6 +1291,7 @@ function update(realDt) {
   if (confuseShow && (confuseShow.t -= realDt) <= 0) confuseShow = null;
 
   updatePlayer(dt);
+  if (inWorld()) { doorWait = Math.max(0, doorWait - realDt); checkDoors(); }
   updateEnemies(dt);
   if (state === "play") updateHunters(dt);
   if (state === "play") updateHazards();
@@ -1545,22 +1740,26 @@ function gameOver() {
   state = "over";
   playSound("gameOver");
   const final = Math.floor(score);
+  if (inWorld()) return; // Player World scores don't go on the OG scoreboard
   if (final > best) { best = final; saveBest(best); }
   recordPoints(final);
 }
 
 // ---------- Menu buttons ----------
 function menuButtons() {
-  const bw = 380, bh = 66, x = W / 2 - bw / 2;
+  const bw = 380, bh = 56, x = W / 2 - bw / 2;
   const list = [
-    { x, y: 215, w: bw, h: bh, key: "1", label: "Endless Chaos",
+    { x, y: 205, w: bw, h: bh, key: "1", label: "Endless Chaos",
       sub: `The original: rules change every ${SETTINGS.chaosEvery} seconds`, action: startEndless },
-    { x, y: 297, w: bw, h: bh, key: "2", label: "Levels",
+    { x, y: 271, w: bw, h: bh, key: "2", label: "Levels",
       sub: savedLevel > 0
         ? `Continue at level ${savedLevel + 1} of ${LEVELS.length}, or start over`
         : `${LEVELS.length} levels in ${WORLDS.length} worlds, harder every level`,
       action: chooseLevels },
-    { x, y: 379, w: bw, h: bh, key: "3", label: "Scoreboard",
+    { x, y: 337, w: bw, h: bh, key: "3", label: "Player World",
+      sub: `Like OG with ${WORLD_ROOMS.length * WORLD_ROOMS[0].length} rooms. Same chaos for everyone`,
+      action: startWorld },
+    { x, y: 403, w: bw, h: bh, key: "4", label: "Scoreboard",
       sub: `The top ${TOP_SCORES} players for each mode`, action: () => showScores() },
   ];
   return list;
@@ -1659,7 +1858,10 @@ function isOver(b) {
 function draw() {
   placeNameInput();
   const onMenu = ["name", "menu", "scores", "levelChoice"].includes(state);
-  ctx.fillStyle = !onMenu && inLevels() ? level().world.background : COLORS.background;
+  ctx.fillStyle = onMenu ? COLORS.background
+                : inLevels() ? level().world.background
+                : inWorld() ? worldRoom().background
+                : COLORS.background;
   ctx.fillRect(0, 0, W, H);
 
   if (state === "name") return drawNamePage();
@@ -1680,6 +1882,7 @@ function draw() {
   drawEnemies();
   drawHunters();
   drawConfuseSwirl();
+  if (inWorld()) { drawDoors(); drawOtherPlayers(); }
   drawPlayer();
   drawSpinners();
   drawParticles();
@@ -1689,6 +1892,7 @@ function draw() {
 
   drawPortalLabel();
   if (inLevels()) drawLevelHUD(); else drawHUD();
+  if (inWorld()) { drawDoorLabels(); drawWorldHUD(); }
   drawSnapHint();
   if (state === "play" && !paused) drawConfuseButton();
   drawBanner();
@@ -2285,7 +2489,7 @@ function drawMenu() {
   ctx.shadowBlur = 12;
   text("Random Chaos", W / 2, 148, 32, "#ff3b3b");
   ctx.shadowColor = "#2bff5e"; // bright green glow for the hint line
-  text("Press 1 or 2, or click a mode", W / 2, 186, 20, "#39ff6a");
+  text("Press 1, 2, 3 or 4, or click a mode", W / 2, 186, 20, "#39ff6a");
   ctx.shadowBlur = 0;
 
   for (const b of menuButtons()) drawButton(b);
