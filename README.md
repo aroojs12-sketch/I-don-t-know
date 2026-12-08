@@ -13,17 +13,17 @@ To play without internet, download this repository (green **Code** button → **
 
 ## Foxfire
 
-A 3D game where you walk the halls of Foxfire, seeing everything through your own eyes. Collect the coins floating in the halls for points, finish each level's mission, then take the stairs down to the next level.
+A 3D game where you walk the halls of Foxfire, seeing everything through your own eyes. Collect the coins floating in the halls for points, finish each level's mission, then take the stairs to the next level. After the six school levels you head outside to the Elite towers and the glass pyramid, where the principal's office is waiting at the very top...
 
 #### ▶ [Play online](https://aroojs12-sketch.github.io/I-don-t-know/foxfire/)
 
 Opens in your browser, on a computer, tablet or phone. Nothing to download.
 
-*A fan game. Foxfire and its six levels come from the Keeper of the Lost Cities books by Shannon Messenger.*
+*A fan game. Foxfire and its levels come from the Keeper of the Lost Cities books by Shannon Messenger.*
 
 ### The levels
 
-Each level has its own colors and its own mission. The stairs down stay **locked** until you finish the mission.
+Each level has its own colors and its own mission. The way on stays **locked** until you finish the mission.
 
 | Level | Colors | Mission |
 | --- | --- | --- |
@@ -32,13 +32,26 @@ Each level has its own colors and its own mission. The stairs down stay **locked
 | 3. Mastodon | Orange / Amber | Find the 4 amber keys |
 | 4. Dragon | Green / Emerald | Find the 6 dragon eggs |
 | 5. Saber-Toothed Tiger | Red / Ruby | Find the 5 ruby stars and collect 15 coins |
-| 6. Yeti | White / Diamond | Find the 5 leaping crystals and collect 25 coins |
+| 6. Yeti | White / Diamond | Find the 5 leaping crystals and collect 25 coins, then go outside |
+| Outside | A sunny day | Walk to the Gold Tower |
+| **Elite 7. Flareadon** (Gold Tower) | Gold | Find the 6 golden flames and collect 30 coins, past the laser traps |
+| **Elite 8. Unicorn** (Silver Tower) | Silver | Find the 6 silver horseshoes and collect 35 coins, past even more lasers |
+| Outside | | Walk to the Glass Pyramid |
+| The Glass Pyramid, floors 1–3 | Glass & gold | Find the stairs up, past lasers and holes |
+| The Principal's Office | Very fancy | Drop the stinkbomb on the desk, then get outside! |
 
-The halls get bigger the deeper you go. Take the stairs on the Yeti level to finish the game.
+The school halls get bigger the deeper you go. Getting outside from the principal's office completes **all levels**.
+
+### Outside, the Elite towers and the glass pyramid
+
+- **Outside:** a sunny courtyard with grass, hedges, trees, benches, lamp posts and a fountain. To the north, the **Gold and Silver Towers** twist around each other. To the east stands the **giant glass pyramid**. Its door stays locked until you've beaten the Elite levels.
+- **The Elite levels** are hard: big golden and silver mazes with **laser traps**. A laser flashes before it switches on. If it zaps you, you go back to the start of that level.
+- **The glass pyramid** is brightly lit, with glass walls you can look outside through. Each floor is smaller than the one below, like a real pyramid. Watch out for **lasers**, and for **holes** in the floor (yellow rings): fall in one and you drop all the way down to **floor 1**!
+- **The principal's office** at the top is very fancy: a huge desk with papers and a golden lamp, sofas, plants, bookshelves, paintings, chandeliers and a trophy. Walk up to the desk and press **Space** (or tap **DROP**) to drop the stinkbomb. Then get to the **way outside**!
 
 ### Classrooms, the library and lockers
 
-- **Classrooms:** every level has 2 or 3. Each has a chalkboard, rows of desks, a teacher's desk and something for its subject: a bubbling cauldron in **Alchemy**, a turning globe in **Elvin History**, a glowing model of the stars in **Universe Studies**, a creature tank in **Multispeciesial Studies**, piles of books in **Linguistics** and a floating crystal in **Metaphysics**. The room's name pops up when you walk in.
+- **Classrooms:** every level has 2 or 3, with wooden **doors** that slide open by themselves when you walk up (and close again after). Each has a chalkboard, rows of desks, a teacher's desk and something for its subject: a bubbling cauldron in **Alchemy**, a turning globe in **Elvin History**, a glowing model of the stars in **Universe Studies**, a creature tank in **Multispeciesial Studies**, piles of books in **Linguistics** and a floating crystal in **Metaphysics**. The room's name pops up when you walk in.
 - **The Library:** on the Yeti level, a big room lined with bookshelves, with rows of shelves to walk between, reading tables and lamps.
 - **Lockers:** along the hall walls, in each level's colors. Walk up to one and press **Space** (or tap **OPEN**). You might find coins (they count for coin missions), bonus points, or something silly.
 - **Details:** lamps hanging from the ceiling, banners in the level's colors, and plants at the ends of halls. You can't walk through furniture.
@@ -50,7 +63,7 @@ On the map, classrooms glow a little, bookshelves are brown and chalkboards are 
 | What | Points |
 | --- | --- |
 | A coin | 10 |
-| A mission item (crystal, key, egg or star) | 50 |
+| A mission item (crystal, key, egg, star, flame or horseshoe) | 50 |
 | Finishing a mission | 200 |
 
 Your best score is saved in your browser.
@@ -68,7 +81,8 @@ The map in the top right corner shows the halls from above:
 - **Red arrow:** you, pointing the way you're facing
 - **Colored dots:** the mission items still to find
 - **Yellow dots:** coins
-- **Square:** the stairs (grey while locked, white once they're open)
+- **Squares:** the stairs and doors to the next level (grey while locked, white once they're open)
+- **Black dots with yellow rings:** holes. **Red dots:** lasers (bright red while they're on)
 
 ### Controls
 
@@ -78,6 +92,7 @@ The map in the top right corner shows the halls from above:
 | Turn | ← / → (or Q / E) | Drag, or hold ◀ ▶ | Drag your finger, or hold ◀ ▶ |
 | Step sideways | A / D | | |
 | Open a locker | Space | Click **OPEN** | Tap **OPEN** |
+| Drop the stinkbomb (at the principal's desk) | Space | Click **DROP** | Tap **DROP** |
 | Pause | P | Pause button at the top | Pause button at the top |
 | Sound on / off | M | | |
 | Back to the title screen | Esc | | |
@@ -95,8 +110,8 @@ Nothing needs to be installed.
 
 Open `foxfire/game.js` in any text editor. At the top you'll find:
 
-- **`SETTINGS`**: walking speed, turning speed, how far you can see, and how many points things are worth.
-- **`LEVELS`**: every level's name, colors and mission. Change a mission, or the colors of the leaping crystals.
+- **`SETTINGS`**: walking speed, turning speed, how far you can see, how many points things are worth, and how long the lasers stay on and off.
+- **`LEVELS`**: every level's name, colors and mission, plus how many lasers and holes the Elite levels and pyramid floors have.
 - **`CLASSROOMS`**, **`SCHOOL`** and **`LOCKER_SURPRISES`**: the classroom subjects, how many classrooms each level has, which level has the library, how many lockers there are, and the funny things you find in lockers.
 - **`SOUNDS`**: the sounds for footsteps, coins, mission items, finishing a mission, locked stairs and going down the stairs.
 - **`MUSIC`**: the music volume, and each level's tune (its speed and the chords it plays).
