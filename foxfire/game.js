@@ -128,11 +128,13 @@ const SCHOOL = {
 };
 // What you might find when you open a locker
 const LOCKER_SURPRISES = [
-  "Empty. Just a crumpled note.",
-  "Empty... except for one lonely sock.",
-  "Someone forgot their homework!",
-  "Just an old lunch. Ew!",
-  "A drawing of a dragon. Nice!",
+  "Just your school books. Better not forget them!",
+  "A stack of Alchemy books. Heavy!",
+  "Books... and a crumpled note.",
+  "Books, and one lonely sock.",
+  "Books, and someone's forgotten homework!",
+  "Books, and an old lunch. Ew!",
+  "A history book with a drawing of a dragon in it. Nice!",
 ];
 
 
@@ -797,7 +799,7 @@ function openLocker() {
     const n = 1 + Math.floor(Math.random() * 3);
     coinsGot += n;
     points += n * SETTINGS.coinPoints;
-    showMessage(`Locker: +${n} coin${n > 1 ? "s" : ""}!`, "#ffd23f", 1.8);
+    showMessage(`Books, and ${n} coin${n > 1 ? "s" : ""} tucked between them! +${n * SETTINGS.coinPoints}`, "#ffd23f", 2);
     setTimeout(() => playSound("coin"), 150);
   } else if (r < 0.88) {
     showMessage(LOCKER_SURPRISES[Math.floor(Math.random() * LOCKER_SURPRISES.length)], "#ffffff", 2.2);
@@ -1296,8 +1298,17 @@ function drawWallStrip(x, top, lineH, wallX, type, mx, my, light, fog, wallRGB, 
     if (u < 0.05 || u > 0.95) {
       paint(0.08, 0.92, DARK);
     } else if (isOpen) {
+      // Inside an open locker: a shelf with books on it, and more books stacked at the bottom
       paint(0.08, 0.92, DARK, 1.4);
-      paint(0.36, 0.38, [90, 90, 100]);
+      const b = Math.floor(u * 9);
+      const gap = (u * 9) % 1 < 0.12;
+      if (!gap) {
+        const top = BOOK_COLORS[(b * 31 + mx * 7 + my * 13) % BOOK_COLORS.length];
+        paint(0.36 - (0.1 + (b % 3) * 0.02), 0.36, top);                          // books on the shelf
+        const bottom = BOOK_COLORS[(b * 17 + mx * 3 + my * 29 + 4) % BOOK_COLORS.length];
+        paint(0.82 - (0.06 + ((b + mx) % 2) * 0.03), 0.9, bottom);                // books at the bottom
+      }
+      paint(0.36, 0.38, [90, 90, 100]);                                           // the shelf
     } else {
       paint(0.08, 0.92, lockerRGB);
       if (u > 0.25 && u < 0.75) for (const v of [0.15, 0.18, 0.21]) paint(v, v + 0.012, DARK); // air vents
@@ -1772,14 +1783,67 @@ function drawStarOrb(x, size, d, t) {
 }
 
 function drawTank(x, size, d, t) {
-  box(x, size, 0.42, 0, 0.18, "#4a2e15");
-  box(x, size, 0.4, 0.18, 0.48, "rgba(110,200,230,0.45)");
-  box(x, size, 0.4, 0.47, 0.49, "#b9e6f2");
-  const fx = x + Math.sin(t + d.phase) * size * 0.12;
-  ctx.fillStyle = "#ff8a3d";
-  ctx.beginPath();
-  ctx.ellipse(fx, screenY(0.33, size), size * 0.04, size * 0.022, 0, 0, Math.PI * 2);
+  box(x, size, 0.42, 0, 0.18, "#4a2e15");                      // the table
+  box(x, size, 0.4, 0.18, 0.48, "rgba(110,200,230,0.45)");      // the water
+  box(x, size, 0.4, 0.18, 0.21, "#d8c48a");                     // sand at the bottom
+  // Some seaweed swaying
+  ctx.fillStyle = "#2f9e4f";
+  for (const [ox, h] of [[-0.14, 0.16], [0.13, 0.12]]) {
+    const sway = Math.sin(t * 1.5 + ox * 20) * size * 0.01;
+    ctx.beginPath();
+    ctx.ellipse(x + ox * size + sway, screenY(0.21 + h / 2, size), size * 0.012, h * size / 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Two fish swimming back and forth
+  drawFish(x + Math.sin(t * 0.9 + d.phase) * size * 0.11, screenY(0.36, size), size * 0.05,
+           Math.cos(t * 0.9 + d.phase), "#ff8a3d", "#ffffff");
+  drawFish(x + Math.sin(t * 0.7 + d.phase + 2) * size * 0.1, screenY(0.27, size), size * 0.035,
+           Math.cos(t * 0.7 + d.phase + 2), "#3fa9ff", "#ffe14d");
+  // Bubbles going up
+  for (let i = 0; i < 3; i++) {
+    const k = (t * 0.5 + i / 3 + d.phase) % 1;
+    ctx.fillStyle = `rgba(255,255,255,${0.8 - k * 0.6})`;
+    ctx.beginPath();
+    ctx.arc(x + (i - 1) * size * 0.06, screenY(0.22 + k * 0.25, size), size * 0.008, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  box(x, size, 0.4, 0.47, 0.49, "#b9e6f2");                     // the top of the glass
+}
+
+// A little fish: body, tail, fin, stripe and an eye. heading > 0 means it swims to the right.
+function drawFish(x, y, s, heading, body, stripe) {
+  const dir = heading >= 0 ? 1 : -1;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir, 1);
+  ctx.fillStyle = body;
+  ctx.beginPath();                                   // the tail
+  ctx.moveTo(-s * 0.7, 0);
+  ctx.lineTo(-s * 1.4, -s * 0.55);
+  ctx.lineTo(-s * 1.25, 0);
+  ctx.lineTo(-s * 1.4, s * 0.55);
+  ctx.closePath();
   ctx.fill();
+  ctx.beginPath();                                   // the body
+  ctx.ellipse(0, 0, s, s * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();                                   // the top fin
+  ctx.moveTo(-s * 0.3, -s * 0.45);
+  ctx.lineTo(s * 0.15, -s * 0.85);
+  ctx.lineTo(s * 0.35, -s * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = stripe;                            // a stripe
+  ctx.fillRect(-s * 0.15, -s * 0.5, s * 0.22, s);
+  ctx.fillStyle = "#ffffff";                         // the eye
+  ctx.beginPath();
+  ctx.arc(s * 0.55, -s * 0.12, s * 0.18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#111111";
+  ctx.beginPath();
+  ctx.arc(s * 0.6, -s * 0.12, s * 0.09, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawBookPile(x, size) {

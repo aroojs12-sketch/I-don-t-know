@@ -51,9 +51,9 @@ The school halls get bigger the deeper you go. Getting outside from the principa
 
 ### Classrooms, the library and lockers
 
-- **Classrooms:** every level has 2 or 3, with wooden **doors** that slide open by themselves when you walk up (and close again after). Each has a chalkboard, rows of desks, a teacher's desk and something for its subject: a bubbling cauldron in **Alchemy**, a turning globe in **Elvin History**, a glowing model of the stars in **Universe Studies**, a creature tank in **Multispeciesial Studies**, piles of books in **Linguistics** and a floating crystal in **Metaphysics**. The room's name pops up when you walk in.
+- **Classrooms:** every level has 2 or 3, with wooden **doors** that slide open by themselves when you walk up (and close again after). Each has a chalkboard, rows of desks, a teacher's desk and something for its subject: a bubbling cauldron in **Alchemy**, a turning globe in **Elvin History**, a glowing model of the stars in **Universe Studies**, a tank with fish, seaweed and bubbles in **Multispeciesial Studies**, piles of books in **Linguistics** and a floating crystal in **Metaphysics**. The room's name pops up when you walk in.
 - **The Library:** on the Yeti level, a big room lined with bookshelves, with rows of shelves to walk between, reading tables and lamps.
-- **Lockers:** along the hall walls, in each level's colors. Walk up to one and press **Space** (or tap **OPEN**). You might find coins (they count for coin missions), bonus points, or something silly.
+- **Lockers:** along the hall walls, in each level's colors. Walk up to one and press **Space** (or tap **OPEN**). Every locker is full of books, and you might find coins tucked between them (they count for coin missions), bonus points, or something silly.
 - **Details:** lamps hanging from the ceiling, banners in the level's colors, and plants at the ends of halls. You can't walk through furniture.
 
 On the map, classrooms glow a little, bookshelves are brown and chalkboards are green.
