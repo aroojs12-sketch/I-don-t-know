@@ -3,34 +3,81 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Foxfire</title>
+  <title>Pick a game</title>
   <style>
+    * { box-sizing: border-box; }
     html, body {
       margin: 0;
-      height: 100%;
+      min-height: 100%;
       background: #0b0a12;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      color: #fff;
       font-family: "Trebuchet MS", sans-serif;
     }
-    canvas {
-      max-width: 100vw;
-      max-height: 100vh;
-      border-radius: 12px;
-      box-shadow: 0 0 40px rgba(120, 90, 255, 0.35);
-      touch-action: none;
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 24px 16px;
     }
+    h1 {
+      margin: 0 0 24px;
+      font-size: clamp(28px, 6vw, 44px);
+      text-align: center;
+    }
+    .games {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      justify-content: center;
+      width: 100%;
+      max-width: 760px;
+    }
+    a.game {
+      flex: 1 1 300px;
+      display: block;
+      padding: 28px 24px;
+      border-radius: 18px;
+      text-decoration: none;
+      color: #fff;
+      border: 3px solid transparent;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    a.game:hover, a.game:focus-visible { transform: translateY(-4px); border-color: #fff; outline: none; }
+    a.game .name { font-size: clamp(30px, 7vw, 40px); font-weight: bold; margin: 0 0 8px; }
+    a.game .what { font-size: 17px; line-height: 1.45; opacity: 0.9; margin: 0 0 18px; }
+    a.game .play {
+      display: inline-block;
+      padding: 10px 22px;
+      border-radius: 999px;
+      font-weight: bold;
+      font-size: 18px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+    .foxfire { background: linear-gradient(135deg, #1f1f27, #3b2a0c); }
+    .foxfire .name { color: #ffd23f; text-shadow: 0 0 16px rgba(255, 210, 63, 0.6); }
+    .idk { background: linear-gradient(135deg, #170096, #4a0d5e); }
+    .idk .name { color: #66acc6; }
+    .idk .sub { color: #ff3b3b; font-weight: bold; margin: -4px 0 10px; }
+    .note { margin-top: 28px; font-size: 13px; opacity: 0.55; text-align: center; max-width: 560px; }
   </style>
 </head>
 <body>
-  <canvas id="game" width="800" height="600"></canvas>
-  <script>
-    // Load game.js with a new "?v=" tag every time, so browsers never reuse an old
-    // saved copy and players always get the newest version of the game.
-    var gameScript = document.createElement("script");
-    gameScript.src = "game.js?v=" + Date.now();
-    document.body.appendChild(gameScript);
-  </script>
+  <h1>Pick a game</h1>
+  <div class="games">
+    <a class="game foxfire" href="foxfire/">
+      <p class="name">Foxfire</p>
+      <p class="what">Walk the halls in 3D. Collect floating coins, find the leaping crystals and take the stairs down through 6 levels.</p>
+      <span class="play">Play ▶</span>
+    </a>
+    <a class="game idk" href="i-dont-know/">
+      <p class="name">I Don't Know</p>
+      <p class="sub">Random Chaos</p>
+      <p class="what">Dodge enemies while the rules keep changing. Endless Chaos, 30 levels, Player World and a scoreboard.</p>
+      <span class="play">Play ▶</span>
+    </a>
+  </div>
+  <p class="note">Foxfire is a fan game. Foxfire and its levels come from the Keeper of the Lost Cities books by Shannon Messenger.</p>
 </body>
 </html>
