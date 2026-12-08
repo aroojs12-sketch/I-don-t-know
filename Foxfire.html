@@ -91,6 +91,32 @@ const LEVELS = [
 ];
 
 
+// ============ THE SCHOOL — classrooms, the library and lockers ============
+// Each classroom has a chalkboard, desks, a teacher's desk and something for its subject.
+// prop can be "cauldron", "globe", "starOrb", "tank", "bookPile" or "crystalOrb".
+const CLASSROOMS = [
+  { name: "Alchemy",                 prop: "cauldron" },
+  { name: "Elvin History",           prop: "globe" },
+  { name: "Universe Studies",        prop: "starOrb" },
+  { name: "Multispeciesial Studies", prop: "tank" },
+  { name: "Linguistics",             prop: "bookPile" },
+  { name: "Metaphysics",             prop: "crystalOrb" },
+];
+const SCHOOL = {
+  classroomsPerLevel: [2, 2, 3, 3, 3, 2], // how many classrooms on levels 1 to 6
+  libraryOnLevel: 6,                       // the level with the big library
+  lockerChance: 0.3,                       // how many hall walls are lockers (0 to 1)
+};
+// What you might find when you open a locker
+const LOCKER_SURPRISES = [
+  "Empty. Just a crumpled note.",
+  "Empty... except for one lonely sock.",
+  "Someone forgot their homework!",
+  "Just an old lunch. Ew!",
+  "A drawing of a dragon. Nice!",
+];
+
+
 // ============ SOUNDS — change the beeps! ============
 // Each sound is a list of notes: [frequency (Hz), length (seconds), slide to (optional)].
 // A frequency of 0 is a short silence. Extras: volume (1 = normal), echo (plays it again, softer).
@@ -103,6 +129,7 @@ const SOUNDS = {
   locked:  { wave: "sawtooth", volume: 0.45, notes: [[140, 0.12, 120], [0, 0.05], [110, 0.22, 90]] },
   stairs:  { wave: "sine",     echo: true, notes: [[1200, 0.7, 150], [0, 0.05], [523, 0.1], [784, 0.3]] }, // whoosh down, then a chime
   step:    { wave: "triangle", volume: 0.5, notes: [[95, 0.06, 60]] },                                  // a soft footstep
+  locker:  { wave: "square",   volume: 0.35, notes: [[260, 0.06, 520], [0, 0.03], [200, 0.1, 160]] },  // a squeaky metal door
 };
 
 // ============ MUSIC — background music for each level ============
@@ -144,6 +171,8 @@ let points = 0;
 let coinsGot = 0, itemsGot = 0, missionDone = false;
 let message = { text: "", t: 0, color: "#fff" };
 let stepTimer = 0;    // time until the next footstep sound
+let currentRoom = -1; // which classroom you're in (-1 = the halls)
+let lockerTarget = null; // the locker in front of you that you can open
 let best = loadNumber("foxfire-best");
 
 function level() { return LEVELS[levelIndex]; }
@@ -167,12 +196,15 @@ function seededRandom(seed) {
   };
 }
 
+// What each square of a level can be
+const HALL = 0, WALL = 1, LOCKER = 2, SHELF = 3, BOARD = 4, BANNER = 5;
+
 function buildLevel(index) {
   const L = LEVELS[index];
   const rand = seededRandom(1234 + index * 977);
-  const cells = 5 + index;                 // bigger halls on deeper levels
+  const cells = 7 + index;                 // bigger halls on deeper levels
   const size = cells * 2 + 1;
-  const grid = Array.from({ length: size }, () => new Array(size).fill(1)); // 1 = wall, 0 = hall
+  const grid = Array.from({ length: size }, () => new Array(size).fill(WALL));
 
   // Dig a maze of halls
   const seen = new Set(["0,0"]);
@@ -202,6 +234,64 @@ function buildLevel(index) {
     }
   }
 
+  // ----- Classrooms and the library: big open rooms dug out of the halls -----
+  const roomAt = grid.map(row => row.map(() => -1)); // which room each square is in (-1 = a hall)
+  const rooms = [];
+  const plan = [];
+  if (index + 1 === SCHOOL.libraryOnLevel) plan.push({ type: "library", cw: 5, ch: 4 });
+  const subjects = CLASSROOMS.slice();
+  shuffle(subjects, rand);
+  for (let i = 0; i < (SCHOOL.classroomsPerLevel[index] || 2); i++) {
+    plan.push({ type: "class", cw: 3, ch: rand() < 0.5 ? 2 : 3, subject: subjects[i % subjects.length] });
+  }
+  for (const p of plan) {
+    for (let tries = 0; tries < 400; tries++) {
+      const cx = Math.floor(rand() * (cells - p.cw + 1)), cy = Math.floor(rand() * (cells - p.ch + 1));
+      if (cx <= 1 && cy <= 1) continue; // keep the start clear
+      const clash = rooms.some(r => cx < r.cx + r.cw + 1 && cx + p.cw + 1 > r.cx && cy < r.cy + r.ch + 1 && cy + p.ch + 1 > r.cy);
+      if (clash) continue;
+      const room = {
+        type: p.type, cx, cy, cw: p.cw, ch: p.ch,
+        x0: cx * 2 + 1, y0: cy * 2 + 1, x1: (cx + p.cw - 1) * 2 + 1, y1: (cy + p.ch - 1) * 2 + 1,
+        name: p.type === "library" ? "The Library" : `${p.subject.name} classroom`,
+        prop: p.subject && p.subject.prop,
+      };
+      for (let y = room.y0; y <= room.y1; y++) for (let x = room.x0; x <= room.x1; x++) {
+        grid[y][x] = HALL;
+        roomAt[y][x] = rooms.length;
+      }
+      rooms.push(room);
+      break;
+    }
+  }
+  for (const r of rooms) {
+    if (r.type === "library") {
+      // Rows of bookshelves to walk between, with a gap in the middle
+      const mid = (r.x0 + r.x1) / 2;
+      for (const y of [r.y0 + 2, r.y0 + 4]) {
+        if (y >= r.y1) continue;
+        for (let x = r.x0 + 1; x <= r.x1 - 1; x++) if (x !== mid) { grid[y][x] = SHELF; roomAt[y][x] = -1; }
+      }
+      // Bookshelves all the way around the walls
+      for (let y = r.y0 - 1; y <= r.y1 + 1; y++) for (let x = r.x0 - 1; x <= r.x1 + 1; x++) {
+        if (grid[y][x] === WALL) grid[y][x] = SHELF;
+      }
+    } else {
+      // A chalkboard along the front wall
+      for (let x = r.x0 + 1; x <= r.x1 - 1; x++) if (grid[r.y0 - 1][x] === WALL) grid[r.y0 - 1][x] = BOARD;
+    }
+  }
+
+  // ----- Lockers and banners along the hall walls -----
+  const isHall = (x, y) => x >= 0 && y >= 0 && x < size && y < size && grid[y][x] === HALL && roomAt[y][x] < 0;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (grid[y][x] !== WALL) continue;
+    if (!(isHall(x - 1, y) || isHall(x + 1, y) || isHall(x, y - 1) || isHall(x, y + 1))) continue;
+    const r = rand();
+    if (r < SCHOOL.lockerChance) grid[y][x] = LOCKER;
+    else if (r < SCHOOL.lockerChance + 0.06) grid[y][x] = BANNER;
+  }
+
   // How many steps every spot is from the start
   const dist = grid.map(row => row.map(() => -1));
   const queue = [[1, 1]];
@@ -217,16 +307,97 @@ function buildLevel(index) {
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!grid[y][x]) open.push({ x, y, d: dist[y][x] });
 
   // The stairs down go far from the start: a long walk, and far away across the map too
-  const rooms = open.filter(o => o.x % 2 === 1 && o.y % 2 === 1);
+  const centers = open.filter(o => o.x % 2 === 1 && o.y % 2 === 1 && o.d >= 0);
   const farness = o => o.d + 2 * (o.x + o.y);
-  const stairsSpot = rooms.reduce((a, b) => (farness(b) > farness(a) ? b : a));
+  const stairsSpot = centers.reduce((a, b) => (farness(b) > farness(a) ? b : a));
   const stairs = { x: stairsSpot.x + 0.5, y: stairsSpot.y + 0.5 };
+
+  // ----- Furniture, lamps and plants -----
+  const decor = [];
+  const blocked = new Set();                                             // squares furniture fills up
+  const reserved = new Set(["1,1", stairsSpot.x + "," + stairsSpot.y]); // no furniture on the start or the stairs
+  const key = (x, y) => x + "," + y;
+  const add = (x, y, kind, solid, r = 0.32, wide = false) => {
+    decor.push({ x: x + 0.5, y: y + 0.5, kind, solid, r, wide, phase: rand() * 6 });
+    if (solid) blocked.add(key(x, y));
+  };
+  // A square on the edge of a room that a hall leads into: keep it clear
+  const isDoor = (r, x, y) =>
+    (x === r.x0 && isHall(x - 1, y)) || (x === r.x1 && isHall(x + 1, y)) ||
+    (y === r.y0 && isHall(x, y - 1)) || (y === r.y1 && isHall(x, y + 1));
+  const free = (r, x, y) => !blocked.has(key(x, y)) && !reserved.has(key(x, y)) && !isDoor(r, x, y) && grid[y][x] === HALL;
+
+  for (const r of rooms) {
+    const xc = (r.x0 + r.x1) / 2, yc = (r.y0 + r.y1) / 2;
+    if (r.type === "library") {
+      let tables = 0;
+      const spots = [[r.x0 + 2, r.y0 + 1], [r.x1 - 2, r.y0 + 5], [r.x1 - 2, r.y0 + 1], [r.x0 + 2, r.y0 + 5],
+                     [r.x0 + 2, r.y1], [r.x1 - 2, r.y1], [r.x0 + 2, r.y0], [r.x1 - 2, r.y0]];
+      for (const [x, y] of spots) {
+        if (tables < 4 && y <= r.y1 && free(r, x, y)) {
+          add(x, y, "readingTable", true, 0.42, true);
+          add(x, y, "lamp", false);
+          tables++;
+        }
+      }
+      add(xc, yc, "lamp", false);
+      continue;
+    }
+    // Desks in rows, with gaps to walk between
+    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
+      if ((x - r.x0) % 2 === 1 && (y - r.y0) % 2 === 1 && free(r, x, y)) add(x, y, "desk", true);
+    }
+    // The teacher's desk in front of the chalkboard (unless a door is there)
+    if (grid[r.y0 - 1][xc] !== HALL && free(r, xc, r.y0)) add(xc, r.y0, "teacherDesk", true, 0.38, true);
+    // Something for the subject: in a corner if there's room, or else along a wall
+    const edges = [[r.x1, r.y1], [r.x0, r.y1], [r.x1, r.y0], [r.x0, r.y0]];
+    for (let x = r.x0; x <= r.x1; x++) edges.push([x, r.y1], [x, r.y0]);
+    for (let y = r.y0; y <= r.y1; y++) edges.push([r.x0, y], [r.x1, y]);
+    for (const [x, y] of edges) {
+      if (free(r, x, y)) { add(x, y, r.prop, true, 0.3); break; }
+    }
+    add(xc, Math.floor(yc), "lamp", false);
+  }
+  // Hall lamps and plants
+  for (const o of open) {
+    if (roomAt[o.y][o.x] >= 0 || blocked.has(key(o.x, o.y)) || reserved.has(key(o.x, o.y))) continue;
+    if ((o.x * 7 + o.y * 3) % 9 === 0) add(o.x, o.y, "lamp", false);
+    const walls = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => grid[o.y + dy][o.x + dx] !== HALL).length;
+    if (walls === 3 && rand() < 0.6) add(o.x, o.y, "plant", true, 0.26);
+  }
+
+  // Make sure no furniture blocks off part of the level: if it does, take that piece away
+  let reach;
+  for (let pass = 0; pass < 60; pass++) {
+    reach = new Set(["1,1"]);
+    const q = [[1, 1]];
+    while (q.length) {
+      const [x, y] = q.shift();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, k = key(nx, ny);
+        if (grid[ny][nx] === HALL && !blocked.has(k) && !reach.has(k)) { reach.add(k); q.push([nx, ny]); }
+      }
+    }
+    const stuck = open.find(o => !blocked.has(key(o.x, o.y)) && !reach.has(key(o.x, o.y)));
+    if (!stuck) break;
+    // Remove the closest piece of furniture to the cut-off spot
+    let best = -1, bestD = Infinity;
+    decor.forEach((d, i) => {
+      if (!d.solid) return;
+      const dd = Math.abs(d.x - 0.5 - stuck.x) + Math.abs(d.y - 0.5 - stuck.y);
+      if (dd < bestD) { bestD = dd; best = i; }
+    });
+    if (best < 0) break;
+    const d = decor.splice(best, 1)[0];
+    blocked.delete(key(Math.floor(d.x), Math.floor(d.y)));
+  }
+  const reachable = o => reach.has(key(o.x, o.y));
 
   // Mission items, spread out and away from the start
   const items = [];
   const M = L.mission.items;
   if (M) {
-    const choices = rooms.filter(o => o.d >= 4 && !(o.x === stairsSpot.x && o.y === stairsSpot.y));
+    const choices = centers.filter(o => o.d >= 4 && !blocked.has(key(o.x, o.y)) && !reserved.has(key(o.x, o.y)) && reachable(o));
     shuffle(choices, rand);
     for (const c of choices) {
       if (items.length >= M.colors.length) break;
@@ -243,14 +414,15 @@ function buildLevel(index) {
   }
 
   // Coins floating around the halls
-  const taken = o => (o.x === 1 && o.y === 1) || (o.x === stairsSpot.x && o.y === stairsSpot.y) ||
+  const taken = o => blocked.has(key(o.x, o.y)) || reserved.has(key(o.x, o.y)) || !reachable(o) ||
                      items.some(it => it.x === o.x + 0.5 && it.y === o.y + 0.5);
   const spots = open.filter(o => !taken(o));
   shuffle(spots, rand);
-  const coinCount = Math.max(Math.round(spots.length * 0.3), (L.mission.coins || 0) + 10);
+  const coinCount = Math.max(Math.round(spots.length * 0.25), (L.mission.coins || 0) + 10);
   const coins = spots.slice(0, coinCount).map(o => ({ x: o.x + 0.5, y: o.y + 0.5, phase: rand() * 6, got: false }));
 
-  return { grid, size, stairs, items, coins, startAngle: !grid[1][2] ? 0 : Math.PI / 2 };
+  return { grid, size, stairs, items, coins, decor, rooms, roomAt, opened: new Set(),
+           startAngle: !grid[1][2] ? 0 : Math.PI / 2 };
 }
 
 function shuffle(list, rand) {
@@ -263,7 +435,7 @@ function shuffle(list, rand) {
 function isWall(x, y) {
   const gx = Math.floor(x), gy = Math.floor(y);
   if (gx < 0 || gy < 0 || gx >= map.size || gy >= map.size) return true;
-  return map.grid[gy][gx] === 1;
+  return map.grid[gy][gx] !== HALL;
 }
 
 // ---------- Starting, levels, missions ----------
@@ -283,8 +455,47 @@ function enterLevel(index) {
 
 function beginLevel() {
   state = "play";
+  currentRoom = -1;
   showMessage(`Mission: ${level().mission.text}`, level().glow, 3);
   playSound("start");
+}
+
+// ---------- Lockers ----------
+// The locker you're looking at, if you're close enough to open it
+function lockerInFront() {
+  let x = px, y = py;
+  const dx = Math.cos(ang) * 0.05, dy = Math.sin(ang) * 0.05;
+  for (let i = 0; i < 28; i++) { // look up to 1.4 tiles ahead
+    x += dx; y += dy;
+    const gx = Math.floor(x), gy = Math.floor(y);
+    const type = map.grid[gy] && map.grid[gy][gx];
+    if (type === HALL) continue;
+    const k = gx + "," + gy;
+    return type === LOCKER && !map.opened.has(k) ? k : null;
+  }
+  return null;
+}
+
+function openLocker() {
+  if (!lockerTarget) return;
+  map.opened.add(lockerTarget);
+  lockerTarget = null;
+  playSound("locker");
+  const r = Math.random();
+  if (r < 0.6) {
+    const n = 1 + Math.floor(Math.random() * 3);
+    coinsGot += n;
+    points += n * SETTINGS.coinPoints;
+    showMessage(`Locker: +${n} coin${n > 1 ? "s" : ""}!`, "#ffd23f", 1.8);
+    setTimeout(() => playSound("coin"), 150);
+  } else if (r < 0.88) {
+    showMessage(LOCKER_SURPRISES[Math.floor(Math.random() * LOCKER_SURPRISES.length)], "#ffffff", 2.2);
+  } else {
+    points += 50;
+    showMessage("A shiny bonus! +50 points", "#7dff9a", 2);
+    setTimeout(() => playSound("item"), 150);
+  }
+  checkMission();
 }
 
 function missionProgress() {
@@ -355,6 +566,7 @@ function handleKey(k) {
   else if (state === "won" && go) state = "title";
   else if (state === "play") {
     if (k === "p" || (paused && go)) paused = !paused;
+    else if (go && lockerTarget) openLocker(); // Space or Enter opens the locker in front of you
     if (k === "escape") { state = "title"; paused = false; }
   }
 }
@@ -377,6 +589,7 @@ const CONTROLS = {
   right:   { x: 154, y: 480, w: BTN, h: BTN, label: "right" },
 };
 const PAUSE_BTN = { x: W / 2 - 22, y: 8, w: 44, h: 38 };
+const OPEN_BTN = { x: W - 168, y: 420, w: 150, h: 62 };  // shows up when you're at a locker
 
 canvas.addEventListener("pointerdown", e => {
   const p = canvasPoint(e);
@@ -387,6 +600,7 @@ canvas.addEventListener("pointerdown", e => {
   if (state === "won") { state = "title"; return; }
   if (paused) { paused = false; return; }
   if (inside(p, PAUSE_BTN)) { paused = true; return; }
+  if (lockerTarget && inside(p, OPEN_BTN)) { openLocker(); return; }
   const onButton = Object.values(CONTROLS).some(b => inside(p, b));
   pointers.set(e.pointerId, { x: p.x, y: p.y, lastX: p.x, look: !onButton });
 });
@@ -564,6 +778,16 @@ function update(dt) {
   }
   checkMission();
 
+  // Walking into a classroom or the library? Show its name.
+  const roomNow = map.roomAt[Math.floor(py)][Math.floor(px)];
+  if (roomNow !== currentRoom) {
+    currentRoom = roomNow;
+    if (roomNow >= 0) showMessage(map.rooms[roomNow].name, "#ffe9a8", 2);
+  }
+
+  // A locker right in front of you?
+  lockerTarget = lockerInFront();
+
   // The stairs
   const nearStairs = Math.hypot(map.stairs.x - px, map.stairs.y - py) < 0.55;
   if (nearStairs && !map.onStairs) useStairs();
@@ -575,7 +799,9 @@ function isDown(...names) { return names.some(n => keys[n]); }
 // Move, sliding along walls instead of going through them
 function move(dx, dy) {
   const r = 0.22;
-  const free = (x, y) => !isWall(x - r, y - r) && !isWall(x + r, y - r) && !isWall(x - r, y + r) && !isWall(x + r, y + r);
+  const bumps = (x, y) => map.decor.some(d => d.solid && Math.hypot(d.x - x, d.y - y) < d.r + r); // furniture
+  const free = (x, y) => !isWall(x - r, y - r) && !isWall(x + r, y - r) && !isWall(x - r, y + r) &&
+                         !isWall(x + r, y + r) && !bumps(x, y);
   if (free(px + dx, py)) px += dx;
   if (free(px, py + dy)) py += dy;
 }
@@ -624,16 +850,86 @@ function draw() {
 
     const fog = Math.min(1, dist / SETTINGS.viewDistance);
     const light = side === 1 ? 0.78 : 1;
-    const panelLine = (wallX * 4) % 1 < 0.05 ? 0.7 : 1; // thin lines, like panels on the walls
-    ctx.fillStyle = css(mix(wallRGB.map(v => v * light * panelLine), fogRGB, fog));
-    ctx.fillRect(col * COL_W, top, COL_W, lineH);
-    // A shiny trim along the top and bottom of the walls
-    ctx.fillStyle = css(mix(trimRGB.map(v => v * light), fogRGB, fog));
-    ctx.fillRect(col * COL_W, top + lineH * 0.06, COL_W, Math.max(1, lineH * 0.025));
-    ctx.fillRect(col * COL_W, top + lineH * 0.92, COL_W, Math.max(1, lineH * 0.02));
+    const type = map.grid[my] ? map.grid[my][mx] : WALL;
+    drawWallStrip(col * COL_W, top, lineH, wallX, type, mx, my, light, fog, wallRGB, trimRGB, fogRGB);
   }
 
   drawSprites(dirX, dirY, plX, plY);
+}
+
+// ---------- What each kind of wall looks like ----------
+const WOOD = [96, 60, 30], DARK = [14, 14, 18], CHALK = [225, 232, 225], BOARD_GREEN = [30, 78, 54];
+const BOOK_COLORS = [[178, 40, 48], [40, 90, 170], [40, 130, 70], [200, 150, 40], [120, 60, 150],
+                     [200, 100, 40], [30, 120, 130], [150, 30, 90], [220, 210, 190], [70, 70, 80]];
+
+function drawWallStrip(x, top, lineH, wallX, type, mx, my, light, fog, wallRGB, trimRGB, fogRGB) {
+  // Paints part of this strip: from y0 to y1 (0 = top of the wall, 1 = the floor)
+  const paint = (y0, y1, rgb, k = 1) => {
+    ctx.fillStyle = css(mix(rgb.map(v => v * light * k), fogRGB, fog));
+    ctx.fillRect(x, top + lineH * y0, COL_W, Math.max(1, lineH * (y1 - y0)));
+  };
+
+  if (type === SHELF) {
+    // A bookshelf packed with books of different colors and heights
+    paint(0, 1, WOOD, 0.8);
+    const b = Math.floor(wallX * 16);
+    const gap = (wallX * 16) % 1 < 0.09;
+    for (let row = 0; row < 5; row++) {
+      const shelf = 0.05 + row * 0.18;
+      if (!gap) {
+        const color = BOOK_COLORS[(b * 73 + row * 151 + mx * 31 + my * 17) % BOOK_COLORS.length];
+        const h = 0.1 + ((b * 37 + row * 11 + mx) % 5) * 0.012;
+        paint(shelf + 0.16 - h, shelf + 0.16, color);
+      }
+      paint(shelf + 0.16, shelf + 0.18, WOOD, 0.55);
+    }
+    return;
+  }
+
+  // Every other wall starts as the level's wall, with panel lines
+  const panelLine = (wallX * 4) % 1 < 0.05 ? 0.7 : 1;
+  paint(0, 1, wallRGB, panelLine);
+
+  if (type === LOCKER) {
+    const lockerRGB = mix(trimRGB, wallRGB, 0.35);
+    const u = (wallX * 3) % 1; // three lockers on each wall square
+    const open = map.opened.has(mx + "," + my);
+    if (u < 0.05 || u > 0.95) {
+      paint(0.08, 0.92, DARK);
+    } else if (open) {
+      paint(0.08, 0.92, DARK, 1.4);            // the inside of an open locker
+      paint(0.36, 0.38, [90, 90, 100]);        // a little shelf
+    } else {
+      paint(0.08, 0.92, lockerRGB);
+      if (u > 0.25 && u < 0.75) for (const v of [0.15, 0.18, 0.21]) paint(v, v + 0.012, DARK); // air vents
+      if (u > 0.8 && u < 0.87) paint(0.48, 0.55, [230, 230, 240]); // the handle
+    }
+  } else if (type === BOARD) {
+    // A chalkboard in a wooden frame, with chalk writing
+    if (wallX > 0.04 && wallX < 0.96) {
+      paint(0.22, 0.72, WOOD);
+      paint(0.24, 0.70, BOARD_GREEN);
+      const b = Math.floor(wallX * 40);
+      for (let line = 0; line < 4; line++) {
+        if ((b * 97 + line * 41 + mx * 13) % 5 < 3 && wallX > 0.12 && wallX < 0.88) {
+          const y = 0.3 + line * 0.09;
+          paint(y, y + 0.012, CHALK);
+        }
+      }
+      paint(0.70, 0.725, [200, 200, 190]); // the chalk tray
+    }
+  } else if (type === BANNER) {
+    // A banner in the level's colors with a gem in the middle
+    const d = Math.abs(wallX - 0.5);
+    if (d < 0.2) {
+      paint(0.1, 0.6 + (0.2 - d) * 0.5, rgbOf(level().glow), 0.85);
+      if (d < 0.05) paint(0.28, 0.4, [255, 255, 255]);
+    }
+  }
+
+  // A shiny trim along the top and bottom of the walls
+  paint(0.06, 0.085, trimRGB);
+  paint(0.92, 0.94, trimRGB);
 }
 
 // Coins, mission items and the stairs, drawn from far to near and hidden behind walls
@@ -643,6 +939,12 @@ function drawSprites(dirX, dirY, plX, plY) {
   for (const c of map.coins) if (!c.got) list.push({ x: c.x, y: c.y, draw: drawCoin, data: c });
   for (const it of map.items) if (!it.got) list.push({ x: it.x, y: it.y, draw: ITEM_DRAWERS[it.kind], data: it });
   list.push({ x: map.stairs.x, y: map.stairs.y, draw: drawStairs, data: map.stairs, wide: true });
+  for (const d of map.decor) {
+    // Only things close enough to see, so lots of furniture doesn't slow the game down
+    if (Math.abs(d.x - px) + Math.abs(d.y - py) < SETTINGS.viewDistance) {
+      list.push({ x: d.x, y: d.y, draw: DECOR_DRAWERS[d.kind], data: d, wide: d.wide });
+    }
+  }
 
   const invDet = 1 / (plX * dirY - dirX * plY);
   for (const s of list) {
@@ -780,6 +1082,159 @@ function drawStar(x, size, it, t) {
 
 const ITEM_DRAWERS = { crystal: drawCrystal, key: drawKey, egg: drawEgg, star: drawStar };
 
+// ---------- Furniture and decorations ----------
+// A box from height z0 to z1 (0 = floor, 1 = ceiling), w wide (in tiles)
+function box(x, size, w, z0, z1, color) {
+  const top = screenY(z1, size), bottom = screenY(z0, size);
+  ctx.fillStyle = color;
+  ctx.fillRect(x - w * size / 2, top, w * size, bottom - top);
+}
+
+function drawDesk(x, size) {
+  box(x, size, 0.5, 0.33, 0.37, "#8a5a2b");                   // the desk top
+  box(x, size, 0.46, 0.2, 0.33, "#6b4420");                   // the front
+  box(x - size * 0.2, size, 0.04, 0, 0.2, "#4a2e15");         // legs
+  box(x + size * 0.2, size, 0.04, 0, 0.2, "#4a2e15");
+  box(x - size * 0.08, size, 0.12, 0.37, 0.39, "#f2efe6");    // a piece of paper
+  box(x + size * 0.1, size, 0.02, 0.37, 0.44, "#f2c230");     // a pencil standing in a cup
+}
+
+function drawTeacherDesk(x, size) {
+  box(x, size, 0.8, 0.38, 0.43, "#7a4a22");
+  box(x, size, 0.76, 0.05, 0.38, "#5e3818");
+  box(x, size, 0.6, 0.12, 0.3, "#704422");                    // a panel on the front
+  box(x - size * 0.22, size, 0.14, 0.43, 0.5, "#b2343e");     // a stack of books
+  box(x - size * 0.22, size, 0.13, 0.5, 0.55, "#2f6bb0");
+  box(x + size * 0.2, size, 0.08, 0.43, 0.52, "#d94e4e");     // an apple
+}
+
+function drawReadingTable(x, size) {
+  box(x, size, 0.86, 0.32, 0.36, "#7a4a22");
+  box(x - size * 0.38, size, 0.05, 0, 0.32, "#4a2e15");
+  box(x + size * 0.38, size, 0.05, 0, 0.32, "#4a2e15");
+  box(x - size * 0.18, size, 0.16, 0.36, 0.38, "#f2efe6");    // an open book
+  box(x - size * 0.18, size, 0.005, 0.36, 0.385, "#9b8f74");
+  box(x + size * 0.2, size, 0.12, 0.36, 0.42, "#2e7d4f");     // a closed book
+}
+
+function drawCauldron(x, size, d, t) {
+  const y = screenY(0.18, size), r = size * 0.16;
+  ctx.fillStyle = "#1c1c22";
+  ctx.beginPath();
+  ctx.ellipse(x, y, r, r * 0.9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  glowBehind(x, screenY(0.32, size), size * 0.2, "#7dff6a");
+  ctx.fillStyle = "#59e04b";                                   // bubbling potion
+  ctx.beginPath();
+  ctx.ellipse(x, screenY(0.3, size), r * 0.85, r * 0.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 3; i++) {                                // bubbles rising
+    const k = (t * 0.6 + i / 3 + d.phase) % 1;
+    ctx.fillStyle = `rgba(160,255,140,${1 - k})`;
+    ctx.beginPath();
+    ctx.arc(x + Math.sin(i * 2 + d.phase) * r * 0.5, screenY(0.3 + k * 0.25, size), size * 0.015, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawGlobe(x, size, d, t) {
+  box(x, size, 0.03, 0, 0.3, "#6b4420");                      // the stand
+  box(x, size, 0.2, 0, 0.03, "#6b4420");
+  const y = screenY(0.42, size), r = size * 0.12;
+  ctx.fillStyle = "#2f6bd0";
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#3cae5a";                                   // land, slowly turning
+  const spin = (t * 0.3 + d.phase) % 1;
+  for (const [a, b] of [[0.1, 0.3], [0.55, 0.2]]) {
+    const cx = x + Math.sin((spin + a) * Math.PI * 2) * r * 0.6;
+    ctx.beginPath();
+    ctx.ellipse(cx, y - r * 0.2 + b * r, r * 0.25 * Math.abs(Math.cos((spin + a) * Math.PI * 2)) + 1, r * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawStarOrb(x, size, d, t) {
+  box(x, size, 0.05, 0, 0.3, "#3a3a4a");
+  const y = screenY(0.5, size);
+  glowBehind(x, y, size * 0.22, "#ffe36e");
+  ctx.fillStyle = "#ffe36e";                                   // a little sun...
+  ctx.beginPath();
+  ctx.arc(x, y, size * 0.05, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 3; i++) {                                // ...with planets going around it
+    const a = t * (1 + i * 0.4) + d.phase + i * 2;
+    const rr = size * (0.08 + i * 0.05);
+    ctx.fillStyle = ["#7ab8ff", "#ff9a5e", "#c38cff"][i];
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.35, size * 0.018, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawTank(x, size, d, t) {
+  box(x, size, 0.42, 0, 0.18, "#4a2e15");                     // the table
+  box(x, size, 0.4, 0.18, 0.48, "rgba(110,200,230,0.45)");     // the water
+  box(x, size, 0.4, 0.47, 0.49, "#b9e6f2");
+  const fx = x + Math.sin(t + d.phase) * size * 0.12;          // a creature swimming
+  ctx.fillStyle = "#ff8a3d";
+  ctx.beginPath();
+  ctx.ellipse(fx, screenY(0.33, size), size * 0.04, size * 0.022, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawBookPile(x, size) {
+  const colors = ["#b2343e", "#2f6bb0", "#2e7d4f", "#c99a2a", "#7a3c9a"];
+  colors.forEach((c, i) => box(x + (i % 2 ? 1 : -1) * size * 0.02, size, 0.28 - i * 0.02, i * 0.06, i * 0.06 + 0.055, c));
+}
+
+function drawCrystalOrb(x, size, d, t) {
+  box(x, size, 0.05, 0, 0.25, "#3a3a4a");
+  const y = screenY(0.45 + Math.sin(t * 1.5 + d.phase) * 0.04, size); // floating
+  glowBehind(x, y, size * 0.25, "#c38cff");
+  ctx.fillStyle = "#d9b8ff";
+  ctx.beginPath();
+  ctx.arc(x, y, size * 0.07, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.beginPath();
+  ctx.arc(x - size * 0.02, y - size * 0.02, size * 0.02, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawPlant(x, size, d, t) {
+  box(x, size, 0.2, 0, 0.18, "#a0522d");                      // the pot
+  ctx.fillStyle = "#2f9e4f";
+  for (let i = 0; i < 5; i++) {                                // leaves, swaying a little
+    const a = -Math.PI / 2 + (i - 2) * 0.45 + Math.sin(t + d.phase + i) * 0.05;
+    ctx.save();
+    ctx.translate(x, screenY(0.18, size));
+    ctx.rotate(a + Math.PI / 2);
+    ctx.beginPath();
+    ctx.ellipse(0, -size * 0.12, size * 0.035, size * 0.12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// A glowing lamp hanging from the ceiling
+function drawLamp(x, size, d) {
+  const y = screenY(0.9, size);
+  box(x, size, 0.01, 0.95, 1, "#333");
+  glowBehind(x, y, size * 0.18, "#ffe9a8");
+  ctx.fillStyle = "#fff4cf";
+  ctx.beginPath();
+  ctx.arc(x, y, size * 0.035, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+const DECOR_DRAWERS = {
+  desk: drawDesk, teacherDesk: drawTeacherDesk, readingTable: drawReadingTable,
+  cauldron: drawCauldron, globe: drawGlobe, starOrb: drawStarOrb, tank: drawTank,
+  bookPile: drawBookPile, crystalOrb: drawCrystalOrb, plant: drawPlant, lamp: drawLamp,
+};
+
 function glowBehind(x, y, r, color) {
   const g = ctx.createRadialGradient(x, y, 0, x, y, r);
   g.addColorStop(0, color + "aa");
@@ -836,9 +1291,13 @@ function drawMap() {
   ctx.fillRect(x0 - 4, y0 - 4, box + 8, box + 8);
   ctx.fillStyle = L.trim;
   ctx.globalAlpha = 0.55;
+  const mapColors = { [WALL]: L.trim, [LOCKER]: L.glow, [SHELF]: "#a0683a", [BOARD]: "#3f9a6c", [BANNER]: L.glow };
   for (let y = 0; y < map.size; y++) {
     for (let x = 0; x < map.size; x++) {
-      if (map.grid[y][x]) ctx.fillRect(x0 + x * cell, y0 + y * cell, cell + 0.5, cell + 0.5);
+      const type = map.grid[y][x];
+      if (type === HALL && map.roomAt[y][x] < 0) continue;
+      ctx.fillStyle = type === HALL ? "rgba(255,233,168,0.35)" : mapColors[type]; // classrooms glow a little
+      ctx.fillRect(x0 + x * cell, y0 + y * cell, cell + 0.5, cell + 0.5);
     }
   }
   ctx.globalAlpha = 1;
@@ -927,6 +1386,17 @@ function drawHUD() {
   ctx.fillRect(PAUSE_BTN.x + 25, PAUSE_BTN.y + 10, 5, 18);
 
   drawControls();
+  if (lockerTarget && !paused) {
+    ctx.fillStyle = "rgba(255,210,63,0.25)";
+    ctx.strokeStyle = "#ffd23f";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(OPEN_BTN.x, OPEN_BTN.y, OPEN_BTN.w, OPEN_BTN.h, 14);
+    ctx.fill();
+    ctx.stroke();
+    text("OPEN", OPEN_BTN.x + OPEN_BTN.w / 2, OPEN_BTN.y + OPEN_BTN.h / 2, 26, "#ffd23f");
+    text("Press SPACE or tap OPEN to open the locker", W / 2, H / 2 + 120, 18, "#ffe9a8");
+  }
   text("W / ↑ walk   ←/→ turn   A/D step sideways   drag to look   P pause", W / 2 + 90, H - 14, 12,
        "rgba(255,255,255,0.45)");
   text(muted ? "Sound off (M)" : "Sound on (M)", W - 14, H - 32, 12, "rgba(255,255,255,0.45)", "right");

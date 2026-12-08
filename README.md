@@ -36,6 +36,15 @@ Each level has its own colors and its own mission. The stairs down stay **locked
 
 The halls get bigger the deeper you go. Take the stairs on the Yeti level to finish the game.
 
+### Classrooms, the library and lockers
+
+- **Classrooms:** every level has 2 or 3. Each has a chalkboard, rows of desks, a teacher's desk and something for its subject: a bubbling cauldron in **Alchemy**, a turning globe in **Elvin History**, a glowing model of the stars in **Universe Studies**, a creature tank in **Multispeciesial Studies**, piles of books in **Linguistics** and a floating crystal in **Metaphysics**. The room's name pops up when you walk in.
+- **The Library:** on the Yeti level, a big room lined with bookshelves, with rows of shelves to walk between, reading tables and lamps.
+- **Lockers:** along the hall walls, in each level's colors. Walk up to one and press **Space** (or tap **OPEN**). You might find coins (they count for coin missions), bonus points, or something silly.
+- **Details:** lamps hanging from the ceiling, banners in the level's colors, and plants at the ends of halls. You can't walk through furniture.
+
+On the map, classrooms glow a little, bookshelves are brown and chalkboards are green.
+
 ### Points
 
 | What | Points |
@@ -68,6 +77,7 @@ The map in the top right corner shows the halls from above:
 | Walk forward / back | W / S or ↑ / ↓ | Hold the ▲ ▼ buttons | Hold the ▲ ▼ buttons |
 | Turn | ← / → (or Q / E) | Drag, or hold ◀ ▶ | Drag your finger, or hold ◀ ▶ |
 | Step sideways | A / D | | |
+| Open a locker | Space | Click **OPEN** | Tap **OPEN** |
 | Pause | P | Pause button at the top | Pause button at the top |
 | Sound on / off | M | | |
 | Back to the title screen | Esc | | |
@@ -87,6 +97,7 @@ Open `foxfire/game.js` in any text editor. At the top you'll find:
 
 - **`SETTINGS`**: walking speed, turning speed, how far you can see, and how many points things are worth.
 - **`LEVELS`**: every level's name, colors and mission. Change a mission, or the colors of the leaping crystals.
+- **`CLASSROOMS`**, **`SCHOOL`** and **`LOCKER_SURPRISES`**: the classroom subjects, how many classrooms each level has, which level has the library, how many lockers there are, and the funny things you find in lockers.
 - **`SOUNDS`**: the sounds for footsteps, coins, mission items, finishing a mission, locked stairs and going down the stairs.
 - **`MUSIC`**: the music volume, and each level's tune (its speed and the chords it plays).
 
