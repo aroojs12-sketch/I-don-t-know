@@ -238,6 +238,7 @@ let currentRoom = -1;    // which classroom you're in (-1 = the halls)
 let lockerTarget = null; // the locker in front of you that you can open
 let stinkTarget = false; // standing at the principal's desk with the stinkbomb
 let zapWait = 0;         // a moment of safety after a laser zaps you
+let levelStartPoints = 0; // your points when this level began (for Restart level)
 
 const PYRAMID_FIRST = LEVELS.findIndex(L => L.kind === "pyramid"); // where holes drop you
 
@@ -725,13 +726,32 @@ function doorOpen(x, y) {
 //  PLAYING
 // =====================================================================
 
+// Start over from level 1
 function startGame() {
   points = 0;
   enterLevel(0);
 }
 
+// Pick up at the level you got to last time, with the points you had then
+function continueGame() {
+  points = loadNumber("foxfire-points");
+  enterLevel(Math.min(loadNumber("foxfire-level"), LEVELS.length - 1));
+}
+
+function hasSavedGame() { return loadNumber("foxfire-level") > 0; }
+
+// Try the level you're on again, from its start
+function restartLevel() {
+  points = levelStartPoints;
+  enterLevel(levelIndex, { skipIntro: true });
+  showMessage("Starting this level again!", "#ffffff", 2);
+}
+
 function enterLevel(index, opts = {}) {
   levelIndex = index;
+  levelStartPoints = points;
+  saveNumber("foxfire-level", index);    // so Continue can bring you back here
+  saveNumber("foxfire-points", points);
   map = buildLevel(index);
   px = map.start.x; py = map.start.y; ang = map.startAngle;
   coinsGot = 0; itemsGot = 0; stinkDropped = false;
@@ -791,6 +811,8 @@ function useExit(ex) {
     state = "won";
     playSound("win");
     if (points > best) { best = points; saveNumber("foxfire-best", best); }
+    saveNumber("foxfire-level", 0); // you finished: next time starts fresh
+    saveNumber("foxfire-points", 0);
     return;
   }
   playSound("stairs");
@@ -917,10 +939,14 @@ window.addEventListener("blur", () => { for (const k in keys) keys[k] = false; i
 function handleKey(k) {
   const go = k === " " || k === "enter";
   if (k === "m") { muted = !muted; saveNumber("foxfire-muted", muted ? 1 : 0); return; }
-  if (state === "title" && go) startGame();
+  if (state === "title") {
+    if (go || k === "1") { if (hasSavedGame()) continueGame(); else startGame(); }
+    if (k === "2" || k === "n") startGame();
+  }
   else if (state === "intro" && go) beginLevel();
   else if (state === "won" && go) state = "title";
   else if (state === "play") {
+    if (paused && k === "r") { restartLevel(); return; }
     if (k === "p" || (paused && go)) paused = !paused;
     else if (go && action()) action().go(); // open a locker, drop the stinkbomb...
     if (k === "escape") { state = "title"; paused = false; }
@@ -946,15 +972,29 @@ const CONTROLS = {
 };
 const PAUSE_BTN = { x: W / 2 - 22, y: 8, w: 44, h: 38 };
 const ACTION_BTN = { x: W - 168, y: 420, w: 150, h: 62 }; // OPEN / DROP, when there's something to do
+// The two big buttons on the title screen and the pause screen
+const LEFT_BTN  = { x: W / 2 - 250, y: 0, w: 240, h: 58 };
+const RIGHT_BTN = { x: W / 2 + 10,  y: 0, w: 240, h: 58 };
+const TITLE_Y = 340, PAUSE_Y = H / 2 - 10;
+const at = (b, y) => Object.assign({}, b, { y });
 
 canvas.addEventListener("pointerdown", e => {
   const p = canvasPoint(e);
   startAudio(); // ...or the first time you click or tap
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-  if (state === "title") { startGame(); return; }
+  if (state === "title") {
+    if (!hasSavedGame()) { startGame(); return; }                 // nothing saved: tap anywhere to start
+    if (inside(p, at(LEFT_BTN, TITLE_Y))) continueGame();
+    else if (inside(p, at(RIGHT_BTN, TITLE_Y))) startGame();
+    return;
+  }
   if (state === "intro") { beginLevel(); return; }
   if (state === "won") { state = "title"; return; }
-  if (paused) { paused = false; return; }
+  if (paused) {
+    if (inside(p, at(RIGHT_BTN, PAUSE_Y))) restartLevel();
+    else paused = false;                                          // Continue, or tap anywhere else
+    return;
+  }
   if (inside(p, PAUSE_BTN)) { paused = true; return; }
   if (action() && inside(p, ACTION_BTN)) { action().go(); return; }
   const onButton = Object.values(CONTROLS).some(b => inside(p, b));
@@ -2225,7 +2265,14 @@ function drawTitle() {
   const names = LEVELS.filter(L => L.kind === "school").map((L, i) => [`${i + 1}. ${L.name}`, L.glow]);
   names.push(["7. Flareadon (Gold Tower)", "#ffd84a"], ["8. Unicorn (Silver Tower)", "#e9f1ff"], ["The Glass Pyramid", "#9fd8ff"]);
   names.forEach(([n, c], i) => text(n, W / 2 - 250 + (i % 3) * 250, 250 + Math.floor(i / 3) * 26, 16, c));
-  glowText("Click, tap or press SPACE to start", W / 2, 375, 26, "#7dff9a");
+  if (hasSavedGame()) {
+    const saved = LEVELS[Math.min(loadNumber("foxfire-level"), LEVELS.length - 1)];
+    drawBigButton(at(LEFT_BTN, TITLE_Y), "▶ Continue", saved.title, "#7dff9a");
+    drawBigButton(at(RIGHT_BTN, TITLE_Y), "↺ Start over", "Back to level 1", "#ffffff");
+    text("Press SPACE to continue, or N to start over", W / 2, TITLE_Y - 14, 13, "rgba(255,255,255,0.65)");
+  } else {
+    glowText("Click, tap or press SPACE to start", W / 2, 375, 26, "#7dff9a");
+  }
   text("W / ↑ walk   ←/→ turn   A/D step sideways   drag to look   SPACE open", W / 2, 418, 15, "rgba(255,255,255,0.8)");
   text("On a phone: use the arrow buttons, and drag to look around", W / 2, 442, 15, "rgba(255,255,255,0.8)");
   if (best > 0) text(`Best: ${best} points`, W / 2, 480, 16, "#ffd23f");
@@ -2259,8 +2306,24 @@ function drawIntro() {
 
 function drawPaused() {
   dim(0.6);
-  glowText("PAUSED", W / 2, H / 2 - 30, 56, "#ffffff");
-  text("Click, tap, or press P or SPACE to keep going   ·   Esc: title screen", W / 2, H / 2 + 30, 17);
+  glowText("PAUSED", W / 2, H / 2 - 70, 56, "#ffffff");
+  drawBigButton(at(LEFT_BTN, PAUSE_Y), "▶ Continue", "Keep playing", "#7dff9a");
+  drawBigButton(at(RIGHT_BTN, PAUSE_Y), "↺ Restart level", "Start this level again", "#ffd23f");
+  text("P or SPACE: continue   ·   R: restart level   ·   Esc: title screen", W / 2, PAUSE_Y + 86, 15,
+       "rgba(255,255,255,0.75)");
+}
+
+// A big button with a title and a smaller line under it
+function drawBigButton(b, label, sub, color) {
+  ctx.fillStyle = "rgba(0,0,0,0.45)";
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 14);
+  ctx.fill();
+  ctx.stroke();
+  fitText(label, b.x + b.w / 2, b.y + 21, 22, color, b.w - 20);
+  fitText(sub, b.x + b.w / 2, b.y + 43, 13, "rgba(255,255,255,0.8)", b.w - 20);
 }
 
 function drawWon() {

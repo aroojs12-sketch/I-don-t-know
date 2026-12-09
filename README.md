@@ -68,6 +68,12 @@ On the map, classrooms glow a little, bookshelves are brown and chalkboards are 
 
 Your best score is saved in your browser.
 
+### Continue and restart
+
+The game saves how far you got. Next time, the title screen shows **Continue** (pick up at the level you reached, with the points you had) and **Start over** (back to level 1). Press **Space** to continue or **N** to start over.
+
+When you pause, you can **Continue** playing or **Restart level** to try the level you're on again from its start.
+
 ### Music and sounds
 
 Soft music plays in the background, and every level has its own tune: mysterious on Gremlin, calm on Halcyon, warm on Mastodon, adventurous on Dragon, bold and fast on Saber-Toothed Tiger, and slow and snowy on Yeti. You'll also hear footsteps as you walk, a bell for each coin, a sparkle for mission items, a fanfare when a mission is done, and a whoosh down the stairs.
@@ -94,6 +100,7 @@ The map in the top right corner shows the halls from above:
 | Open a locker | Space | Click **OPEN** | Tap **OPEN** |
 | Drop the stinkbomb (at the principal's desk) | Space | Click **DROP** | Tap **DROP** |
 | Pause | P | Pause button at the top | Pause button at the top |
+| Restart the level (while paused) | R | Click **Restart level** | Tap **Restart level** |
 | Sound on / off | M | | |
 | Back to the title screen | Esc | | |
 
