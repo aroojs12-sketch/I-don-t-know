@@ -1101,6 +1101,7 @@ window.addEventListener("blur", () => { for (const k in keys) keys[k] = false; i
 function handleKey(k) {
   const go = k === " " || k === "enter";
   if (k === "m") { muted = !muted; saveNumber("foxfire-muted", muted ? 1 : 0); return; }
+  if (k === "f") { toggleFullScreen(); return; }
   if (state === "title") {
     if (go || k === "1") { if (hasSavedGame()) continueGame(); else startGame(); }
     if (k === "2" || k === "n") startGame();
@@ -1133,6 +1134,21 @@ const CONTROLS = {
   right:   { x: 154, y: 480, w: BTN, h: BTN, label: "right" },
 };
 const PAUSE_BTN = { x: W / 2 - 22, y: 8, w: 44, h: 38 };
+const FULL_BTN = { x: W / 2 + 30, y: 8, w: 44, h: 38 };   // full screen, next to the pause button
+
+// Full screen on and off
+function isFullScreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function toggleFullScreen() {
+  const page = document.documentElement;
+  if (isFullScreen()) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } else if (page.requestFullscreen || page.webkitRequestFullscreen) {
+    const asked = (page.requestFullscreen || page.webkitRequestFullscreen).call(page);
+    if (asked && asked.catch) asked.catch(() => {});
+  } else {
+    showMessage("Full screen doesn't work here. On iPhone: Share, then Add to Home Screen", "#ffe9a8", 4);
+  }
+}
 const ACTION_BTN = { x: W - 168, y: 420, w: 150, h: 62 }; // OPEN / DROP, when there's something to do
 // The two big buttons on the title screen and the pause screen
 const LEFT_BTN  = { x: W / 2 - 250, y: 0, w: 240, h: 58 };
@@ -1144,6 +1160,7 @@ canvas.addEventListener("pointerdown", e => {
   const p = canvasPoint(e);
   startAudio(); // ...or the first time you click or tap
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  if (inside(p, FULL_BTN)) { toggleFullScreen(); return; }
   if (state === "title") {
     if (!hasSavedGame()) { startGame(); return; }                 // nothing saved: tap anywhere to start
     if (inside(p, at(LEFT_BTN, TITLE_Y))) continueGame();
@@ -2544,6 +2561,29 @@ const DECOR_DRAWERS = {
 //  THE MAP, THE SCREEN TEXT AND THE BUTTONS
 // =====================================================================
 
+// The full screen button: four corners pointing out (or in, to leave full screen)
+function drawFullScreenButton() {
+  const b = FULL_BTN;
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.strokeStyle = "rgba(255,255,255,0.45)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 9);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 3;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, r = 11, l = 6;
+  const inward = isFullScreen() ? -1 : 1;
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const x = cx + sx * r, y = cy + sy * (r - 3);
+    ctx.beginPath();
+    if (inward > 0) { ctx.moveTo(x - sx * l, y); ctx.lineTo(x, y); ctx.lineTo(x, y - sy * l); }
+    else { ctx.moveTo(x, y - sy * l); ctx.lineTo(x - sx * l, y - sy * l); ctx.lineTo(x - sx * l, y); }
+    ctx.stroke();
+  }
+}
+
 function drawMap() {
   if (map.stairwell) return; // no map needed on the stairs
   const boxSize = 150, x0 = W - boxSize - 12, y0 = 12;
@@ -2682,7 +2722,7 @@ function drawHUD() {
   ctx.fillStyle = "rgba(0,0,0,0.4)";
   ctx.fillRect(250, H - 24, 460, 20);
   ctx.fillRect(W - 110, H - 42, 106, 20);
-  text("W / ↑ walk   ←/→ turn   A/D step sideways   drag to look   P pause", W / 2 + 80, H - 14, 12,
+  text("W / ↑ walk   ←/→ turn   A/D step sideways   drag to look   P pause   F full screen", W / 2 + 80, H - 14, 12,
        "rgba(255,255,255,0.8)");
   text(muted ? "Sound off (M)" : "Sound on (M)", W - 14, H - 32, 12, "rgba(255,255,255,0.8)", "right");
 
@@ -2821,6 +2861,7 @@ function loop(now) {
     if (state === "won") drawWon();
     if (paused) drawPaused();
   }
+  drawFullScreenButton();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

@@ -21,6 +21,15 @@
       box-shadow: 0 0 40px rgba(120, 90, 255, 0.35);
       touch-action: none;
     }
+    /* Full screen: make the game as big as the screen allows */
+    html:fullscreen canvas {
+      width: min(100vw, calc(100vh * 4 / 3));
+      height: auto;
+      max-width: none;
+      max-height: none;
+      border-radius: 0;
+      box-shadow: none;
+    }
   </style>
 </head>
 <body>

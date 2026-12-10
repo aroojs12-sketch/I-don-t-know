@@ -108,6 +108,7 @@ The map in the top right corner shows the halls from above:
 | Pause | P | Pause button at the top | Pause button at the top |
 | Restart the level (while paused) | R | Click **Restart level** | Tap **Restart level** |
 | Sound on / off | M | | |
+| Full screen on / off | F | Full screen button (next to pause) | Full screen button (not on iPhone) |
 | Back to the title screen | Esc | | |
 
 The game pauses by itself if you switch to another tab or window.
