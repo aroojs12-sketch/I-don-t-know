@@ -873,6 +873,7 @@ function lockedMessage(ex) {
 // Stepping into a doorway (outside, or the way outside): walk through it if it's open
 function useExit(ex) {
   if (!exitOpen(ex)) { lockedMessage(ex); return; }
+  if (isWayOutside(ex) && !map.stairwell) { enterStairwell(ex); return; } // down the hallway to the gold doors
   walk = { ex, t: 0, length: 0.8, fromX: px, fromY: py };
   playSound("stairs");
 }
@@ -908,8 +909,12 @@ const STAIRWELL = {
   rise: 0.12,         // how tall each step is (a wall is 1 tall)
 };
 
+// The way outside is the same, but just the hallway (no stairs), with gold double doors at the end
+function isWayOutside(ex) { return ex.label === "WAY OUTSIDE"; }
+
 function buildStairwell(ex) {
-  const S = STAIRWELL.stairTiles, X0 = 2;                 // the stairs start at x = 2, after a small landing
+  const gold = isWayOutside(ex);
+  const S = gold ? 0 : STAIRWELL.stairTiles, X0 = 2;     // the stairs start at x = 2, after a small landing
   const D = X0 + S + STAIRWELL.hallTiles;                 // the door at the end of the hallway
   const n = D + 3;
   const grid = Array.from({ length: n }, () => Array(n).fill(WALL));
@@ -921,7 +926,7 @@ function buildStairwell(ex) {
   const sgn = ex.style === "down" ? -1 : 1;
   const run = 1 / STAIRWELL.stepsPerTile, rise = STAIRWELL.rise;
   const bottom = sgn * S * STAIRWELL.stepsPerTile * rise;
-  m.stairwell = { to: ex.to, sgn, X0, S, D, light: D + 2, bottom };
+  m.stairwell = { to: ex.to, sgn, X0, S, D, light: D + 2, bottom, gold };
   // How high the floor is at x (step by step), and how high your eyes are there (smoothly)
   m.floorAt = x => { const a = x - X0; return a <= 0 ? 0 : a >= S ? bottom : sgn * (Math.floor(a / run) + 0.5) * rise; };
   m.eyeAt = x => 0.5 + sgn * (rise / run) * Math.max(0, Math.min(S, x - X0));
@@ -936,8 +941,8 @@ function buildStairwell(ex) {
                    phase: 0, z: m.floorAt(x + 0.5) + 0.95 });
   }
   const next = LEVELS[ex.to];
-  m.decor.push({ x: D - 0.02, y: 1.5, kind: "stairSign", solid: false, r: 0, wide: true, phase: 0,
-                 z: bottom + 1.12, text: next.name.toUpperCase(), color: next.glow });
+  m.decor.push({ x: D - 0.02, y: 1.5, kind: "stairSign", solid: false, r: 0, wide: true, phase: 0, z: bottom + 1.12,
+                 text: gold ? "OUTSIDE" : next.name.toUpperCase(), color: gold ? "#ffd23f" : next.glow });
   return m;
 }
 
@@ -949,7 +954,8 @@ function enterStairwell(ex) {
   walk = null;
   currentRoom = -1;
   fadeIn = 0.5;
-  showMessage(`${ex.style === "down" ? "Down" : "Up"} the stairs to ${next.name}`, next.glow, 3);
+  if (isWayOutside(ex)) showMessage("The way outside!", "#ffd23f", 3);
+  else showMessage(`${ex.style === "down" ? "Down" : "Up"} the stairs to ${next.name}`, next.glow, 3);
   playSound("stairs");
 }
 
@@ -1379,7 +1385,7 @@ function update(dt) {
     const near = Math.hypot(ex.x - px, ex.y - py) < 0.55;
     const justArrived = near && !ex.wasNear; // only try once each time you step onto it
     ex.wasNear = near;
-    if (justArrived) { useExit(ex); if (walk) return; }
+    if (justArrived) { const before = map; useExit(ex); if (walk || map !== before) return; }
   }
 }
 
@@ -1466,7 +1472,8 @@ function draw() {
       wallX -= Math.floor(wallX);
       if (type === DOOR) {
         open = doorOpen(mx, my);
-        if (wallX < open) continue; // the door has slid this far open: look through the gap
+        // the door has slid this far open: look through the gap (gold double doors open from the middle)
+        if (sw && sw.gold ? Math.abs(wallX - 0.5) < open / 2 : wallX < open) continue;
       }
       break;
     }
@@ -1474,13 +1481,15 @@ function draw() {
     zBuffer[col] = dist;
     const lineH = H / dist;
     // In the stairwell the walls step down (or up) with the stairs
-    const base = sw ? map.floorAt(px + dist * rdx) : 0, tall = sw && type !== DOOR ? 1.3 : 1;
+    const base = sw ? map.floorAt(px + dist * rdx) : 0, tall = sw && (type !== DOOR || sw.gold) ? 1.3 : 1;
     const top = half + (eyeZ - base - tall) * lineH; // lower eyes (going down stairs) make the walls look taller
     const fog = Math.min(1, dist / SETTINGS.viewDistance) * (map.outdoor ? 0.6 : 1);
     const light = side === 1 ? 0.78 : 1;
-    if (sw && mx === sw.light) { // light from the next level, through the door
-      ctx.fillStyle = "#fff4cf";
+    if (sw && mx === sw.light) { // light from the next level (or daylight), through the door
+      ctx.fillStyle = sw.gold ? "#e8f6ff" : "#fff4cf";
       ctx.fillRect(col * COL_W, top, COL_W, lineH * tall);
+    } else if (sw && sw.gold && type === DOOR) {
+      drawGoldDoorStrip(col * COL_W, top, lineH * tall, wallX, open, fog, fogRGB);
     } else {
       drawWallStrip(col * COL_W, top, lineH * tall, wallX, type, mx, my, light, fog, wallRGB, trimRGB, fogRGB, open);
     }
@@ -2019,6 +2028,40 @@ function drawStairwellSteps(fogRGB) {
     const fog = Math.min(1, Math.max(0, s.d) / SETTINGS.viewDistance);
     fillShape3D(s.pts, css(mix(s.rgb, fogRGB, fog)));
   }
+}
+
+// One strip of the gold double doors at the end of the way outside. Each door slides
+// away from the middle as they open.
+function drawGoldDoorStrip(x, top, lineH, wallX, open, fog, fogRGB) {
+  const left = wallX < 0.5;
+  const u = left ? wallX + open / 2 : wallX - open / 2;   // where on its door this strip is (0 to 1 across both)
+  const v = left ? u / 0.5 : (u - 0.5) / 0.5;             // 0 to 1 across this one door
+  const shine = 0.85 + 0.25 * Math.sin(v * Math.PI);      // shinier in the middle of each door
+  let rgb = mix([232, 186, 70], [255, 236, 150], Math.max(0, shine - 0.85) * 2.5);
+  const edge = v < 0.06 || v > 0.94;                      // the door's edges
+  const paint = (y0, y1, c) => {
+    ctx.fillStyle = css(mix(c, fogRGB, fog * 0.8));
+    ctx.fillRect(x, top + lineH * y0, COL_W, lineH * (y1 - y0) + 1);
+  };
+  paint(0, 1, edge ? [150, 110, 30] : rgb);
+  if (!edge) {
+    // Two raised panels on each door
+    const inPanel = v > 0.18 && v < 0.82;
+    if (inPanel) {
+      paint(0.1, 0.12, [160, 118, 34]);
+      paint(0.45, 0.47, [160, 118, 34]);
+      paint(0.55, 0.57, [160, 118, 34]);
+      paint(0.88, 0.9, [160, 118, 34]);
+    }
+    if (Math.abs(v - 0.18) < 0.025 || Math.abs(v - 0.82) < 0.025) {
+      paint(0.1, 0.47, [170, 128, 40]);
+      paint(0.55, 0.9, [170, 128, 40]);
+    }
+    // The handles, next to the middle where the doors meet
+    const handleV = left ? 0.88 : 0.12;
+    if (Math.abs(v - handleV) < 0.035) paint(0.42, 0.6, [255, 248, 210]);
+  }
+  paint(0, 0.025, [120, 86, 20]); // the top of the door frame
 }
 
 // A lamp on the stairwell wall
