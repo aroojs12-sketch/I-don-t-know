@@ -216,7 +216,8 @@ let lockerTarget = null; // the locker in front of you that you can open
 let stinkTarget = false; // standing at the principal's desk with the stinkbomb
 let zapWait = 0;         // a moment of safety after a laser zaps you
 let levelStartPoints = 0; // your points when this level began (for Restart level)
-let eyeZ = 0.5;          // how high your eyes are (0 = floor, 1 = ceiling). Changes as you walk down or up stairs.
+let eyeZ = 0.5;
+let lookY = 0;   // looking down (less than 0) or up (more than 0) on the stairs, in pixels          // how high your eyes are (0 = floor, 1 = ceiling). Changes as you walk down or up stairs.
 let walk = null;         // walking down the stairs (or through a door) to the next level
 let fadeIn = 0;          // the screen fading in when you arrive on a new level
 let cam = {};            // which way the camera faces, for drawing the stairs
@@ -823,6 +824,7 @@ function enterLevel(index, opts = {}) {
   currentRoom = -1;
   for (const ex of map.exits) ex.wasNear = Math.hypot(ex.x - px, ex.y - py) < 0.55;
   eyeZ = 0.5;
+  lookY = 0;
   walk = null;
   fadeIn = 0.6;
   state = opts.skipIntro ? "play" : "intro";
@@ -884,25 +886,71 @@ function stairProgress(ex) {
   return Math.max(0, Math.min(1, (px - ex.x) * ex.dir[0] + (py - ex.y) * ex.dir[1] + 0.5));
 }
 
-// Walking down the stairs: your eyes go down with every step, and the door at the bottom
-// slides open as you reach it. Walk through the door to get to the next level.
+// Stepping onto the stairs: if they're open, down (or up) you go into the stairwell
 function updateStairs(ex, dt) {
   const near = Math.hypot(ex.x - px, ex.y - py) < 1.0;
   const justArrived = near && !ex.wasNear;
   ex.wasNear = near;
   if (!exitOpen(ex)) { if (justArrived) lockedMessage(ex); return false; }
   const a = stairProgress(ex);
-  if (a >= 0) eyeZ = 0.5 + (ex.style === "down" ? -1 : 1) * STAIR_HEIGHT * Math.min(1, a / 0.75);
-  const wantOpen = a > 0.45;
-  if (wantOpen && !ex.doorOpening) playSound("door");
-  ex.doorOpening = wantOpen;
-  ex.doorOpen = Math.max(0, Math.min(1, (ex.doorOpen || 0) + (wantOpen ? 1 : -1) * dt * 2.5));
-  if (a > 0.7 && ex.doorOpen > 0.8) { // through the door!
-    walk = { ex, t: 0, length: 0.5, fromX: px, fromY: py };
-    playSound("stairs");
-    return true;
-  }
+  if (a >= 0) eyeZ = 0.5 + (ex.style === "down" ? -1 : 1) * STAIR_HEIGHT * a;
+  if (a > 0.35) { enterStairwell(ex); return true; }
   return false;
+}
+
+// ---------- The stairwell between levels ----------
+// A long staircase (about 15 seconds of walking), then a hallway (about 5 seconds),
+// then a door that slides open onto the next level.
+const STAIRWELL = {
+  stairTiles: 42,     // how long the stairs are (you walk 2.8 tiles a second)
+  hallTiles: 14,      // how long the hallway at the bottom is
+  stepsPerTile: 3,    // steps in each tile of stairs
+  rise: 0.12,         // how tall each step is (a wall is 1 tall)
+};
+
+function buildStairwell(ex) {
+  const S = STAIRWELL.stairTiles, X0 = 2;                 // the stairs start at x = 2, after a small landing
+  const D = X0 + S + STAIRWELL.hallTiles;                 // the door at the end of the hallway
+  const n = D + 3;
+  const grid = Array.from({ length: n }, () => Array(n).fill(WALL));
+  for (let x = 1; x <= D + 1; x++) grid[1][x] = HALL;
+  grid[1][D] = DOOR;
+  for (let x = X0 + 4; x < D - 1; x += 6) grid[x % 12 < 6 ? 0 : 2][x] = BANNER; // banners along the walls
+  const m = newMap(grid);
+  m.doors.set(keyOf(D, 1), { open: 0, wasOpening: false });
+  const sgn = ex.style === "down" ? -1 : 1;
+  const run = 1 / STAIRWELL.stepsPerTile, rise = STAIRWELL.rise;
+  const bottom = sgn * S * STAIRWELL.stepsPerTile * rise;
+  m.stairwell = { to: ex.to, sgn, X0, S, D, light: D + 2, bottom };
+  // How high the floor is at x (step by step), and how high your eyes are there (smoothly)
+  m.floorAt = x => { const a = x - X0; return a <= 0 ? 0 : a >= S ? bottom : sgn * (Math.floor(a / run) + 0.5) * rise; };
+  m.eyeAt = x => 0.5 + sgn * (rise / run) * Math.max(0, Math.min(S, x - X0));
+  m.start = { x: 1.5, y: 1.5 };
+  m.startAngle = 0;
+  // Walk through the door at the end to get to the next level
+  m.exits.push({ x: D + 1.5, y: 1.5, label: "", to: ex.to, needsMission: false, locked: false, lockedText: "",
+                 dir: [1, 0], style: "door", hidden: true });
+  // Lamps on the walls all the way down, and the next level's name above the door
+  for (let x = X0 + 2; x < D; x += 4) {
+    m.decor.push({ x: x + 0.5, y: x % 8 < 4 ? 1.06 : 1.94, kind: "sconce", solid: false, r: 0.1, wide: false,
+                   phase: 0, z: m.floorAt(x + 0.5) + 0.95 });
+  }
+  const next = LEVELS[ex.to];
+  m.decor.push({ x: D - 0.02, y: 1.5, kind: "stairSign", solid: false, r: 0, wide: true, phase: 0,
+                 z: bottom + 1.12, text: next.name.toUpperCase(), color: next.glow });
+  return m;
+}
+
+function enterStairwell(ex) {
+  const next = LEVELS[ex.to];
+  map = buildStairwell(ex);
+  px = map.start.x; py = map.start.y; ang = 0;
+  eyeZ = map.eyeAt(px);
+  walk = null;
+  currentRoom = -1;
+  fadeIn = 0.5;
+  showMessage(`${ex.style === "down" ? "Down" : "Up"} the stairs to ${next.name}`, next.glow, 3);
+  playSound("stairs");
 }
 
 // Walking through a door: you keep walking, and the screen fades. Then you arrive on the next level.
@@ -1302,7 +1350,13 @@ function update(dt) {
   if (state !== "play") return;
 
   // Exits: stairs, tower doors, the way outside
-  eyeZ = 0.5;
+  eyeZ = map.eyeAt ? map.eyeAt(px) : 0.5; // in the stairwell, your eyes follow the steps
+  // On the stairs you look down at the steps going down (or up at the steps going up)
+  const sw = map.stairwell;
+  const onStairs = sw && px > sw.X0 - 0.6 && px < sw.X0 + sw.S - 0.4;
+  const facing = Math.cos(ang); // looking along the stairs (1) or back up them (-1)
+  const lookTarget = onStairs ? (sw.sgn < 0 ? -0.2 : 0.12) * H * facing : 0;
+  lookY += (lookTarget - lookY) * Math.min(1, dt * 3);
   for (const ex of map.exits) {
     if (ex.style !== "door") { if (updateStairs(ex, dt)) return; continue; }
     const near = Math.hypot(ex.x - px, ex.y - py) < 0.55;
@@ -1348,20 +1402,27 @@ function move(dx, dy) {
 
 function draw() {
   const L = level();
-  const wallRGB = rgbOf(L.wall), trimRGB = rgbOf(L.trim), fogRGB = rgbOf(map.outdoor ? "#cfe9ff" : L.floor);
-  const half = H / 2;
+  const sw = map.stairwell;
+  const wallRGB = rgbOf(L.wall), trimRGB = rgbOf(L.trim);
+  const fogRGB = sw ? [6, 6, 9] : rgbOf(map.outdoor ? "#cfe9ff" : L.floor);
+  const half = H / 2 + lookY;
 
-  // Sky and grass outside; ceiling and floor inside
-  let g = ctx.createLinearGradient(0, 0, 0, half);
-  if (map.outdoor) { g.addColorStop(0, "#4fa3ef"); g.addColorStop(1, "#cfe9ff"); }
-  else { g.addColorStop(0, L.ceiling); g.addColorStop(1, L.kind === "pyramid" ? "#eef3f9" : L.floor); }
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, half);
-  g = ctx.createLinearGradient(0, half, 0, H);
-  if (map.outdoor) { g.addColorStop(0, "#8fcf7a"); g.addColorStop(1, "#3f8f3a"); }
-  else { g.addColorStop(0, L.floor); g.addColorStop(1, css(mix(rgbOf(L.floor), rgbOf(L.wall), 0.35))); }
-  ctx.fillStyle = g;
-  ctx.fillRect(0, half, W, half);
+  if (sw) { // the stairwell is dark, lit by lamps
+    ctx.fillStyle = "#060609";
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    // Sky and grass outside; ceiling and floor inside
+    let g = ctx.createLinearGradient(0, 0, 0, half);
+    if (map.outdoor) { g.addColorStop(0, "#4fa3ef"); g.addColorStop(1, "#cfe9ff"); }
+    else { g.addColorStop(0, L.ceiling); g.addColorStop(1, L.kind === "pyramid" ? "#eef3f9" : L.floor); }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, half);
+    g = ctx.createLinearGradient(0, half, 0, H);
+    if (map.outdoor) { g.addColorStop(0, "#8fcf7a"); g.addColorStop(1, "#3f8f3a"); }
+    else { g.addColorStop(0, L.floor); g.addColorStop(1, css(mix(rgbOf(L.floor), rgbOf(L.wall), 0.35))); }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, half, W, half);
+  }
 
   const dirX = Math.cos(ang), dirY = Math.sin(ang);
   const plX = -dirY * SETTINGS.fov, plY = dirX * SETTINGS.fov;
@@ -1395,12 +1456,20 @@ function draw() {
     dist = Math.max(0.05, side === 0 ? sdx - ddx : sdy - ddy);
     zBuffer[col] = dist;
     const lineH = H / dist;
-    const top = half + (eyeZ - 1) * lineH; // lower eyes (going down stairs) make the walls look taller
+    // In the stairwell the walls step down (or up) with the stairs
+    const base = sw ? map.floorAt(px + dist * rdx) : 0, tall = sw && type !== DOOR ? 1.3 : 1;
+    const top = half + (eyeZ - base - tall) * lineH; // lower eyes (going down stairs) make the walls look taller
     const fog = Math.min(1, dist / SETTINGS.viewDistance) * (map.outdoor ? 0.6 : 1);
     const light = side === 1 ? 0.78 : 1;
-    drawWallStrip(col * COL_W, top, lineH, wallX, type, mx, my, light, fog, wallRGB, trimRGB, fogRGB, open);
+    if (sw && mx === sw.light) { // light from the next level, through the door
+      ctx.fillStyle = "#fff4cf";
+      ctx.fillRect(col * COL_W, top, COL_W, lineH * tall);
+    } else {
+      drawWallStrip(col * COL_W, top, lineH * tall, wallX, type, mx, my, light, fog, wallRGB, trimRGB, fogRGB, open);
+    }
   }
 
+  if (sw) drawStairwellSteps(fogRGB);
   drawSprites(dirX, dirY, plX, plY);
 
   // Fade to black at the bottom of the stairs, and back in on the new level
@@ -1675,7 +1744,7 @@ function drawSprites(dirX, dirY, plX, plY) {
   const list = [];
   for (const c of map.coins) if (!c.got) list.push({ x: c.x, y: c.y, draw: drawCoin, data: c });
   for (const it of map.items) if (!it.got) list.push({ x: it.x, y: it.y, draw: ITEM_DRAWERS[it.kind], data: it });
-  for (const ex of map.exits) list.push({ x: ex.x, y: ex.y, draw: drawExit, data: ex, wide: true });
+  for (const ex of map.exits) if (!ex.hidden) list.push({ x: ex.x, y: ex.y, draw: drawExit, data: ex, wide: true });
   for (const l of map.lasers) list.push({ x: l.x, y: l.y, draw: drawLaser, data: l, wide: true });
   for (const h of map.holes) list.push({ x: h.x, y: h.y, draw: drawHole, data: h, wide: true });
   for (const d of map.decor) {
@@ -1721,7 +1790,7 @@ function drawSprites(dirX, dirY, plX, plY) {
 }
 
 // Where something at height z (0 = floor, 1 = ceiling) appears on screen
-function screenY(z, size) { return H / 2 + (eyeZ - z) * size; }
+function screenY(z, size) { return H / 2 + lookY + (eyeZ - z) * size; }
 
 function glowBehind(x, y, r, color) {
   const g = ctx.createRadialGradient(x, y, 0, x, y, r);
@@ -1872,6 +1941,94 @@ const ITEM_DRAWERS = { crystal: drawCrystal, key: drawKey, egg: drawEgg, star: d
 
 // ---------- Exits: stairs, doors to the towers and the pyramid, the way outside ----------
 // Real stairs you can walk down (or up): steps, railings and a sign above them
+// Fill a flat shape in the 3D world (points are [x, y, height]), cutting off any part behind you
+function fillShape3D(pts, color) {
+  const inv = 1 / (cam.plX * cam.dirY - cam.dirX * cam.plY);
+  const cs = pts.map(([x, y, z]) => {
+    const rx = x - px, ry = y - py;
+    return [inv * (cam.dirY * rx - cam.dirX * ry), inv * (-cam.plY * rx + cam.plX * ry), z]; // [side, depth, z]
+  });
+  const near = 0.04, out = [];
+  for (let i = 0; i < cs.length; i++) {
+    const a = cs[i], b = cs[(i + 1) % cs.length];
+    if (a[1] >= near) out.push(a);
+    if ((a[1] >= near) !== (b[1] >= near)) {
+      const k = (near - a[1]) / (b[1] - a[1]);
+      out.push([a[0] + (b[0] - a[0]) * k, near, a[2] + (b[2] - a[2]) * k]);
+    }
+  }
+  if (out.length < 3) return;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  out.forEach(([s, d, z], i) => {
+    const sx = (W / 2) * (1 + s / d), sy = H / 2 + lookY + (eyeZ - z) * H / d;
+    if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  });
+  ctx.closePath();
+  ctx.fill();
+}
+
+// The steps, landing, hallway floor and handrail of the stairwell, drawn from far to near
+function drawStairwellSteps(fogRGB) {
+  const sw = map.stairwell, per = STAIRWELL.stepsPerTile, run = 1 / per, rise = STAIRWELL.rise;
+  const stone = rgbOf(level().trim), steel = [150, 154, 164];
+  const shapes = [];
+  const add = (d, pts, rgb) => shapes.push({ d, pts, rgb });
+  const total = sw.S * per;
+  const i0 = Math.max(0, Math.floor((px - sw.X0 - SETTINGS.viewDistance) / run));
+  const i1 = Math.min(total - 1, Math.floor((px - sw.X0 + SETTINGS.viewDistance) / run));
+  for (let i = i0; i <= i1; i++) {
+    const a0 = sw.X0 + i * run, a1 = a0 + run, z = sw.sgn * (i + 0.5) * rise;
+    const zBefore = i === 0 ? 0 : z - sw.sgn * rise;
+    const d = Math.abs((a0 + a1) / 2 - px);
+    add(d, [[a0, 1, z], [a1, 1, z], [a1, 2, z], [a0, 2, z]], mix(stone, [0, 0, 0], 0.25 + (i % 2) * 0.06));  // the step
+    add(d - 0.001, [[a0, 1, z], [a0 + 0.03, 1, z], [a0 + 0.03, 2, z], [a0, 2, z]], mix(stone, [255, 255, 255], 0.25)); // its edge
+    if ((px - a0) * -sw.sgn > 0) {                                                                    // the front of the step
+      add(Math.abs(a0 - px) + 0.01, [[a0, 1, zBefore], [a0, 2, zBefore], [a0, 2, z], [a0, 1, z]], mix(stone, [0, 0, 0], 0.5));
+    }
+  }
+  add(Math.abs(1.5 - px), [[1, 1, 0], [sw.X0, 1, 0], [sw.X0, 2, 0], [1, 2, 0]], mix(stone, [0, 0, 0], 0.3)); // the landing at the top
+  for (let x = sw.X0 + sw.S; x < sw.D; x++) {                                                               // the hallway floor
+    add(Math.abs(x + 0.5 - px), [[x, 1, sw.bottom], [x + 1, 1, sw.bottom], [x + 1, 2, sw.bottom], [x, 2, sw.bottom]],
+        mix(rgbOf(level().floor), [0, 0, 0], x % 2 ? 0.2 : 0.3));
+  }
+  // A handrail along the wall
+  for (let x = sw.X0; x < sw.X0 + sw.S; x++) {
+    const h0 = map.eyeAt(x) + 0.22, h1 = map.eyeAt(x + 1) + 0.22;
+    add(Math.abs(x + 0.5 - px) - 0.3, [[x, 1.03, h0], [x + 1, 1.03, h1], [x + 1, 1.03, h1 - 0.03], [x, 1.03, h0 - 0.03]], steel);
+  }
+  shapes.sort((a, b) => b.d - a.d);
+  for (const s of shapes) {
+    const fog = Math.min(1, Math.max(0, s.d) / SETTINGS.viewDistance);
+    fillShape3D(s.pts, css(mix(s.rgb, fogRGB, fog)));
+  }
+}
+
+// A lamp on the stairwell wall
+function drawSconce(x, size, d) {
+  const y = screenY(d.z, size);
+  glowBehind(x, y, size * 0.35, "#ffd27a");
+  ctx.fillStyle = "#4a3a28";
+  ctx.fillRect(x - size * 0.025, y + size * 0.02, size * 0.05, size * 0.07);
+  ctx.fillStyle = "#ffe9b0";
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(1.5, size * 0.035), 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// The next level's name, glowing above the door at the end of the hallway
+function drawStairSign(x, size, d) {
+  const y = screenY(d.z, size);
+  ctx.font = `bold ${Math.max(8, size * 0.09)}px Trebuchet MS`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = d.color;
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = d.color;
+  ctx.fillText(d.text, x, y);
+  ctx.shadowBlur = 0;
+}
+
 function drawStairway(ex, t) {
   const L = level();
   const open = exitOpen(ex);
@@ -1905,34 +2062,10 @@ function drawStairway(ex, t) {
   };
   const stone = rgbOf(L.trim), dark = rgbOf(L.wall);
 
-  // The door at the bottom (or top) of the stairs. It slides open to show the next level's light.
+  // The dark way on, at the bottom (or top) of the steps: the stairwell carries on from here
   const drawDoor = () => {
-    const d0 = end, d1 = end + 0.62, opening = ex.doorOpen || 0;
-    rect(0.47, -half, half, Math.min(0, d0), Math.max(1, d1), css(dark, 0.6));     // the wall around the door
-    rect(0.46, -0.32, 0.32, d0, d1 + 0.04, "#3a2414");                             // the door frame
-    rect(0.455, -0.28, 0.28, d0, d1, opening > 0 ? "#fff6d8" : "#1a1a1a");          // light from the next level
-    if (opening > 0.05) {
-      const p = pt(0.45, 0, (d0 + d1) / 2);
-      const q = project(ex.x + dx * 0.45, ex.y + dy * 0.45, cam.dirX, cam.dirY, cam.plX, cam.plY);
-      if (p && q.depth > 0.06) glowBehind(p[0], p[1], q.size * 0.4 * opening, "#fff1b8");
-    }
-    const left = -0.28 + 0.56 * opening;                                            // the door slides to the side
-    if (left < 0.28) {
-      rect(0.45, left, 0.28, d0, d1, "#7a4a22");
-      if (0.27 - left > 0.2) rect(0.448, left + 0.08, Math.min(0.27, left + 0.36), d1 - 0.22, d1 - 0.08, "#a9d6ef"); // window
-      rect(0.448, Math.min(0.27, left + 0.44), Math.min(0.28, left + 0.48), d0 + 0.28, d0 + 0.33, "#e8c25a");          // handle
-    }
-    // The next level's name on a sign above the door
-    const next = typeof ex.to === "number" ? LEVELS[ex.to] : null;
-    const sign = project(ex.x + dx * 0.44, ex.y + dy * 0.44, cam.dirX, cam.dirY, cam.plX, cam.plY);
-    if (next && sign.depth > 0.25) {
-      const fontSize = Math.max(8, sign.size * 0.045);
-      ctx.font = `bold ${fontSize}px Trebuchet MS`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = next.glow;
-      ctx.fillText(next.name.toUpperCase(), sign.sx, screenY(d1 + 0.09, sign.size));
-    }
+    rect(0.47, -half, half, Math.min(0, end), down ? 0 : 0.98, css(dark, 0.6));
+    rect(0.46, -0.36, 0.36, end, down ? Math.min(-0.02, end + 0.75) : 0.96, "#060609");
   };
 
   if (down) {
@@ -2396,6 +2529,7 @@ function drawBeanbag(x, size, d) {
 }
 
 const DECOR_DRAWERS = {
+  sconce: drawSconce, stairSign: drawStairSign,
   lunchTable: drawLunchTable, trashCan: drawTrashCan, beanbag: drawBeanbag,
   desk: drawDesk, teacherDesk: drawTeacherDesk, readingTable: drawReadingTable,
   cauldron: drawCauldron, globe: drawGlobe, starOrb: drawStarOrb, tank: drawTank,
@@ -2411,6 +2545,7 @@ const DECOR_DRAWERS = {
 // =====================================================================
 
 function drawMap() {
+  if (map.stairwell) return; // no map needed on the stairs
   const boxSize = 150, x0 = W - boxSize - 12, y0 = 12;
   const cell = boxSize / map.size;
   const L = level();

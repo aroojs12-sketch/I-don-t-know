@@ -51,7 +51,7 @@ The school halls get bigger the deeper you go. Getting outside from the principa
 
 ### Stairs you walk down
 
-The stairs are at the end of a hallway: real steps going down into the floor (or up, in the towers and the pyramid), with railings and a sign. **You walk down them yourself**: your view sinks with every step, and you can stop or walk back up. At the bottom (or top) there's a **door** with the next level's name above it. Walk up to it, it slides open with light shining through, and you step through into the next level. Locked stairs have a red rope across them and you can't step on until you finish the mission.
+The stairs are at the end of a hallway, with railings and a sign. Step onto them and you're in a **dark stairwell** lit by lamps, with a handrail along the wall. **You walk down it yourself** (about 15 seconds of steps; up, in the towers and the pyramid), looking down at the steps as you go. At the bottom there's a **hallway** (about 5 seconds), and at the end a **door** with the next level's name glowing above it. It slides open with light shining through, and you walk through into the next level. Locked stairs have a red rope across them and you can't step on until you finish the mission. (Change how long the stairs and hallway are in `STAIRWELL` in game.js.)
 
 ### Classrooms, the cafeteria, the library and lockers
 
