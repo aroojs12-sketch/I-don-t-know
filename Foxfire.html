@@ -152,7 +152,12 @@ const CLASSROOMS = [
 const SCHOOL = {
   classroomsPerLevel: [2, 2, 3, 3, 3, 2], // how many classrooms on levels 1 to 6
   libraryOnLevel: 6,                       // the level with the big library
+  cafeteriaOnLevel: 1,                     // the level with the cafeteria
   lockerChance: 0.3,                       // how many hall walls are lockers (0 to 1)
+};
+// The Elite towers have classrooms and a common room (with a fireplace) too
+const ELITE = {
+  classroomsPerTower: 2,
 };
 // What you might find when you open a locker
 const LOCKER_SURPRISES = [
@@ -239,6 +244,10 @@ let lockerTarget = null; // the locker in front of you that you can open
 let stinkTarget = false; // standing at the principal's desk with the stinkbomb
 let zapWait = 0;         // a moment of safety after a laser zaps you
 let levelStartPoints = 0; // your points when this level began (for Restart level)
+let eyeZ = 0.5;          // how high your eyes are (0 = floor, 1 = ceiling). Changes as you walk down or up stairs.
+let walk = null;         // walking down the stairs (or through a door) to the next level
+let fadeIn = 0;          // the screen fading in when you arrive on a new level
+let cam = {};            // which way the camera faces, for drawing the stairs
 
 const PYRAMID_FIRST = LEVELS.findIndex(L => L.kind === "pyramid"); // where holes drop you
 
@@ -259,7 +268,7 @@ function css(c, k = 1) { return `rgb(${c[0] * k | 0},${c[1] * k | 0},${c[2] * k 
 
 // What each square of a level can be
 const HALL = 0, WALL = 1, LOCKER = 2, SHELF = 3, BOARD = 4, BANNER = 5,
-      DOOR = 6, GLASS = 7, HEDGE = 8, FANCY = 9, PAINTING = 10;
+      DOOR = 6, GLASS = 7, HEDGE = 8, FANCY = 9, PAINTING = 10, COUNTER = 11, FIREPLACE = 12;
 const passable = v => v === HALL || v === DOOR; // you can walk through halls and (open) doors
 const keyOf = (x, y) => x + "," + y;
 
@@ -355,6 +364,7 @@ function buildLevel(index) {
           : L.kind === "outside" ? buildOutside(index, L, rand)
           : L.kind === "pyramid" ? buildPyramid(index, L, rand)
           : buildOffice(index, L, rand);
+  setExitDirections(m);
   placeCoinsAndItems(m, L, rand);
   return m;
 }
@@ -363,6 +373,22 @@ function buildLevel(index) {
 function addExit(m, x, y, label, to, opts = {}) {
   m.exits.push(Object.assign({ x: x + 0.5, y: y + 0.5, label, to, needsMission: true, locked: false, lockedText: "" }, opts));
   m.reserved.add(keyOf(x, y));
+}
+
+// Which way each exit faces: away from the way you walk up to it. Stairs go that way.
+// style: "down" or "up" for stairs, "door" for doors (the way outside, the tower and pyramid doors)
+function setExitDirections(m) {
+  const dist = stepsFrom(m.grid, Math.floor(m.start.x), Math.floor(m.start.y));
+  for (const ex of m.exits) {
+    const gx = Math.floor(ex.x), gy = Math.floor(ex.y);
+    let best = null;
+    for (const [dx, dy] of DIRS) {
+      const d = dist[gy + dy] && dist[gy + dy][gx + dx];
+      if (d >= 0 && (best === null || d < best.d)) best = { d, dx, dy };
+    }
+    ex.dir = best ? [-best.dx, -best.dy] : [0, 1];
+    ex.style = /DOWN/.test(ex.label) ? "down" : /UP|TOP/.test(ex.label) ? "up" : "door";
+  }
 }
 
 // The furthest open square: a long walk, and far away across the map too
@@ -377,23 +403,13 @@ function furthest(grid, dist, onlyCenters) {
   return best;
 }
 
-// ----- School levels 1 to 6: halls, classrooms with doors, the library, lockers -----
-function buildSchool(index, L, rand) {
-  const cells = 7 + index;
-  const grid = makeMaze(cells, rand);
-  const m = newMap(grid);
-  const size = m.size, roomAt = m.roomAt, rooms = m.rooms;
-
-  // Classrooms and the library: big open rooms dug out of the halls
-  const plan = [];
-  if (index + 1 === SCHOOL.libraryOnLevel) plan.push({ type: "library", cw: 5, ch: 4 });
-  const subjects = CLASSROOMS.slice();
-  shuffle(subjects, rand);
-  for (let i = 0; i < (SCHOOL.classroomsPerLevel[index] || 2); i++) {
-    plan.push({ type: "class", cw: 3, ch: rand() < 0.5 ? 2 : 3, subject: subjects[i % subjects.length] });
-  }
+// ----- Rooms: classrooms, the library, the cafeteria and the common room -----
+// plan: a list of rooms to dig out of the halls, each { type, cw, ch (size in maze cells), subject? }
+function digRooms(m, cells, rand, plan) {
+  const { grid, roomAt, rooms } = m;
+  const names = { library: "The Library", cafeteria: "The Cafeteria", common: "The Common Room" };
   for (const p of plan) {
-    for (let tries = 0; tries < 400; tries++) {
+    for (let tries = 0; tries < 500; tries++) {
       const cx = Math.floor(rand() * (cells - p.cw + 1)), cy = Math.floor(rand() * (cells - p.ch + 1));
       if (cx <= 1 && cy <= 1) continue; // keep the start clear
       const clash = rooms.some(r => cx < r.cx + r.cw + 1 && cx + p.cw + 1 > r.cx && cy < r.cy + r.ch + 1 && cy + p.ch + 1 > r.cy);
@@ -401,7 +417,7 @@ function buildSchool(index, L, rand) {
       const room = {
         type: p.type, cx, cy, cw: p.cw, ch: p.ch,
         x0: cx * 2 + 1, y0: cy * 2 + 1, x1: (cx + p.cw - 1) * 2 + 1, y1: (cy + p.ch - 1) * 2 + 1,
-        name: p.type === "library" ? "The Library" : `${p.subject.name} classroom`,
+        name: names[p.type] || `${p.subject.name} classroom`,
         prop: p.subject && p.subject.prop,
       };
       for (let y = room.y0; y <= room.y1; y++) for (let x = room.x0; x <= room.x1; x++) {
@@ -412,54 +428,67 @@ function buildSchool(index, L, rand) {
       break;
     }
   }
-  const isHall = (x, y) => x >= 0 && y >= 0 && x < size && y < size && grid[y][x] === HALL && roomAt[y][x] < 0;
+
+  // The walls of each room
   for (const r of rooms) {
+    const xc = (r.x0 + r.x1) / 2;
     if (r.type === "library") {
-      const mid = (r.x0 + r.x1) / 2;
       for (const y of [r.y0 + 2, r.y0 + 4]) { // rows of bookshelves to walk between
         if (y >= r.y1) continue;
-        for (let x = r.x0 + 1; x <= r.x1 - 1; x++) if (x !== mid) { grid[y][x] = SHELF; roomAt[y][x] = -1; }
+        for (let x = r.x0 + 1; x <= r.x1 - 1; x++) if (x !== xc) { grid[y][x] = SHELF; roomAt[y][x] = -1; }
       }
       for (let y = r.y0 - 1; y <= r.y1 + 1; y++) for (let x = r.x0 - 1; x <= r.x1 + 1; x++) {
         if (grid[y][x] === WALL) grid[y][x] = SHELF; // bookshelves all the way around the walls
       }
+    } else if (r.type === "cafeteria") {
+      for (let x = r.x0; x <= r.x1; x++) if (grid[r.y0 - 1][x] === WALL) grid[r.y0 - 1][x] = COUNTER; // the lunch counter
+    } else if (r.type === "common") {
+      // A fireplace in the middle of a wall (whichever wall has room), with bookshelves beside it
+      const spots = [];
+      for (let x = r.x0; x <= r.x1; x++) spots.push([x, r.y0 - 1], [x, r.y1 + 1]);
+      for (let y = r.y0; y <= r.y1; y++) spots.push([r.x0 - 1, y], [r.x1 + 1, y]);
+      spots.sort((a, b) => Math.abs(a[0] - xc) - Math.abs(b[0] - xc));
+      const fire = spots.find(([x, y]) => grid[y][x] === WALL);
+      if (fire) grid[fire[1]][fire[0]] = FIREPLACE;
+      for (let x = r.x0; x <= r.x1; x++) if (grid[r.y0 - 1][x] === WALL) grid[r.y0 - 1][x] = SHELF;
     } else {
       for (let x = r.x0 + 1; x <= r.x1 - 1; x++) if (grid[r.y0 - 1][x] === WALL) grid[r.y0 - 1][x] = BOARD; // chalkboard
     }
   }
+
   // Doors: every hall that leads into a room gets a door, which slides open when you walk up
   for (const r of rooms) {
     const ring = [];
     for (let x = r.x0; x <= r.x1; x++) ring.push([x, r.y0 - 1], [x, r.y1 + 1]);
     for (let y = r.y0; y <= r.y1; y++) ring.push([r.x0 - 1, y], [r.x1 + 1, y]);
     for (const [x, y] of ring) {
-      if (isHall(x, y)) { grid[y][x] = DOOR; m.doors.set(keyOf(x, y), { open: 0, wasOpening: false }); }
+      if (isOpenHall(m, x, y)) { grid[y][x] = DOOR; m.doors.set(keyOf(x, y), { open: 0, wasOpening: false }); }
     }
   }
-  // Lockers and banners along the hall walls
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    if (grid[y][x] !== WALL) continue;
-    if (!(isHall(x - 1, y) || isHall(x + 1, y) || isHall(x, y - 1) || isHall(x, y + 1))) continue;
-    const r = rand();
-    if (r < SCHOOL.lockerChance) grid[y][x] = LOCKER;
-    else if (r < SCHOOL.lockerChance + 0.06) grid[y][x] = BANNER;
-  }
+}
 
-  // The stairs (or the way outside, on the last school level)
-  const dist = stepsFrom(grid, 1, 1);
-  const spot = furthest(grid, dist, true);
-  const next = index + 1;
-  addExit(m, spot.x, spot.y, LEVELS[next].kind === "outside" ? "WAY OUTSIDE" : "STAIRS DOWN", next);
-  m.reserved.add("1,1");
+// A hall square (not inside a room)
+function isOpenHall(m, x, y) {
+  return x >= 0 && y >= 0 && x < m.size && y < m.size && m.grid[y][x] === HALL && m.roomAt[y][x] < 0;
+}
 
-  // Furniture
+// Desks, tables, sofas and everything else inside the rooms
+function furnishRooms(m, rand) {
+  const grid = m.grid;
   const isDoor = (r, x, y) =>
     (x === r.x0 && grid[y][x - 1] === DOOR) || (x === r.x1 && grid[y][x + 1] === DOOR) ||
     (y === r.y0 && grid[y - 1][x] === DOOR) || (y === r.y1 && grid[y + 1][x] === DOOR);
   const taken = new Set();
   const free = (r, x, y) => !taken.has(keyOf(x, y)) && !m.reserved.has(keyOf(x, y)) && !isDoor(r, x, y) && grid[y][x] === HALL;
   const add = (x, y, kind, solid, rr, wide) => { addDecor(m, rand, x, y, kind, solid, rr, wide); if (solid) taken.add(keyOf(x, y)); };
-  for (const r of rooms) {
+  const edgesOf = r => {
+    const edges = [[r.x1, r.y1], [r.x0, r.y1], [r.x1, r.y0], [r.x0, r.y0]];
+    for (let x = r.x0; x <= r.x1; x++) edges.push([x, r.y1], [x, r.y0]);
+    for (let y = r.y0; y <= r.y1; y++) edges.push([r.x0, y], [r.x1, y]);
+    return edges;
+  };
+
+  for (const r of m.rooms) {
     const xc = (r.x0 + r.x1) / 2, yc = (r.y0 + r.y1) / 2;
     if (r.type === "library") {
       let tables = 0;
@@ -469,18 +498,69 @@ function buildSchool(index, L, rand) {
         if (tables < 4 && y <= r.y1 && free(r, x, y)) { add(x, y, "readingTable", true, 0.42, true); add(x, y, "lamp", false); tables++; }
       }
       add(xc, yc, "lamp", false);
-      continue;
+    } else if (r.type === "cafeteria") {
+      // Long lunch tables in rows, with walkways between them
+      for (let y = r.y0 + 1; y < r.y1; y += 2) {
+        for (let x = r.x0 + 2; x <= r.x1 - 2; x += 4) if (free(r, x, y)) add(x, y, "lunchTable", true, 0.5, true);
+      }
+      let bins = 0;
+      for (const [x, y] of edgesOf(r)) if (bins < 2 && free(r, x, y) && (x === r.x0 || x === r.x1)) { add(x, y, "trashCan", true, 0.2); bins++; }
+      for (let x = r.x0 + 2; x <= r.x1 - 2; x += 4) add(x, Math.floor(yc), "lamp", false);
+    } else if (r.type === "common") {
+      // A cozy room: sofas around a coffee table, beanbags and plants
+      if (free(r, xc, r.y0 + 1)) add(xc, r.y0 + 1, "coffeeTable", true, 0.35, true);
+      for (const [x, y] of [[xc - 1, r.y0 + 1], [xc + 1, r.y0 + 1], [xc, r.y1]]) if (free(r, x, y)) add(x, y, "sofa", true, 0.45, true);
+      let extras = 0;
+      for (const [x, y] of edgesOf(r)) {
+        if (extras >= 3 || !free(r, x, y)) continue;
+        add(x, y, extras === 0 ? "plant" : "beanbag", true, 0.3);
+        extras++;
+      }
+      add(xc, Math.floor(yc), "lamp", false);
+    } else {
+      // A classroom: desks in rows, the teacher's desk, and something for the subject
+      for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
+        if ((x - r.x0) % 2 === 1 && (y - r.y0) % 2 === 1 && free(r, x, y)) add(x, y, "desk", true);
+      }
+      if (grid[r.y0 - 1][xc] !== HALL && grid[r.y0 - 1][xc] !== DOOR && free(r, xc, r.y0)) add(xc, r.y0, "teacherDesk", true, 0.38, true);
+      for (const [x, y] of edgesOf(r)) if (free(r, x, y)) { add(x, y, r.prop, true, 0.3); break; }
+      add(xc, Math.floor(yc), "lamp", false);
     }
-    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
-      if ((x - r.x0) % 2 === 1 && (y - r.y0) % 2 === 1 && free(r, x, y)) add(x, y, "desk", true);
-    }
-    if (grid[r.y0 - 1][xc] !== HALL && grid[r.y0 - 1][xc] !== DOOR && free(r, xc, r.y0)) add(xc, r.y0, "teacherDesk", true, 0.38, true);
-    const edges = [[r.x1, r.y1], [r.x0, r.y1], [r.x1, r.y0], [r.x0, r.y0]];
-    for (let x = r.x0; x <= r.x1; x++) edges.push([x, r.y1], [x, r.y0]);
-    for (let y = r.y0; y <= r.y1; y++) edges.push([r.x0, y], [r.x1, y]);
-    for (const [x, y] of edges) if (free(r, x, y)) { add(x, y, r.prop, true, 0.3); break; }
-    add(xc, Math.floor(yc), "lamp", false);
   }
+}
+
+// ----- School levels 1 to 6: halls, classrooms with doors, the library, the cafeteria, lockers -----
+function buildSchool(index, L, rand) {
+  const cells = 8 + index;
+  const m = newMap(makeMaze(cells, rand));
+  const grid = m.grid;
+
+  const plan = [];
+  if (index + 1 === SCHOOL.libraryOnLevel) plan.push({ type: "library", cw: 5, ch: 4 });
+  if (index + 1 === SCHOOL.cafeteriaOnLevel) plan.push({ type: "cafeteria", cw: 5, ch: 3 });
+  const subjects = CLASSROOMS.slice();
+  shuffle(subjects, rand);
+  for (let i = 0; i < (SCHOOL.classroomsPerLevel[index] || 2); i++) {
+    plan.push({ type: "class", cw: 3, ch: rand() < 0.5 ? 2 : 3, subject: subjects[i % subjects.length] });
+  }
+  digRooms(m, cells, rand, plan);
+
+  // Lockers and banners along the hall walls
+  for (let y = 0; y < m.size; y++) for (let x = 0; x < m.size; x++) {
+    if (grid[y][x] !== WALL) continue;
+    if (!DIRS.some(([dx, dy]) => isOpenHall(m, x + dx, y + dy))) continue;
+    const r = rand();
+    if (r < SCHOOL.lockerChance) grid[y][x] = LOCKER;
+    else if (r < SCHOOL.lockerChance + 0.06) grid[y][x] = BANNER;
+  }
+
+  // The stairs (or the way outside, on the last school level)
+  const spot = furthest(grid, stepsFrom(grid, 1, 1), true);
+  const next = index + 1;
+  addExit(m, spot.x, spot.y, LEVELS[next].kind === "outside" ? "WAY OUTSIDE" : "STAIRS DOWN", next);
+  m.reserved.add("1,1");
+
+  furnishRooms(m, rand);
   addHallDetails(m, rand, true);
   m.startAngle = grid[1][2] === HALL ? 0 : Math.PI / 2;
   return m;
@@ -497,24 +577,29 @@ function addHallDetails(m, rand, plants) {
   }
 }
 
-// ----- Elite levels 7 and 8: the Gold and Silver Towers -----
+// ----- Elite levels 7 and 8: the Gold and Silver Towers, with classrooms and a common room -----
 function buildTower(index, L, rand) {
-  const grid = makeMaze(L.cells, rand);
-  const m = newMap(grid);
+  const m = newMap(makeMaze(L.cells, rand));
+  const grid = m.grid;
+  const plan = [{ type: "common", cw: 3, ch: 2 }];
+  const subjects = CLASSROOMS.slice();
+  shuffle(subjects, rand);
+  for (let i = 0; i < ELITE.classroomsPerTower; i++) {
+    plan.push({ type: "class", cw: 3, ch: rand() < 0.5 ? 2 : 3, subject: subjects[i % subjects.length] });
+  }
+  digRooms(m, L.cells, rand, plan);
   for (let y = 0; y < m.size; y++) for (let x = 0; x < m.size; x++) {
-    if (grid[y][x] === WALL && DIRS.some(([dx, dy]) => grid[y + dy] && grid[y + dy][x + dx] === HALL) && rand() < 0.12) {
-      grid[y][x] = BANNER;
-    }
+    if (grid[y][x] === WALL && DIRS.some(([dx, dy]) => isOpenHall(m, x + dx, y + dy)) && rand() < 0.12) grid[y][x] = BANNER;
   }
   const dist = stepsFrom(grid, 1, 1);
   const spot = furthest(grid, dist, true);
   const next = index + 1;
   addExit(m, spot.x, spot.y, LEVELS[next].kind === "outside" ? "WAY OUTSIDE" : "STAIRS UP", next);
   m.reserved.add("1,1");
-  // Laser traps across straight bits of hall, spread out
+  // Laser traps across straight bits of hall (never inside a room), spread out
   const spots = [];
   for (let y = 1; y < m.size - 1; y++) for (let x = 1; x < m.size - 1; x++) {
-    if (grid[y][x] !== HALL || dist[y][x] < 5 || m.reserved.has(keyOf(x, y))) continue;
+    if (!isOpenHall(m, x, y) || dist[y][x] < 5 || m.reserved.has(keyOf(x, y))) continue;
     const across = !passable(grid[y][x - 1]) && !passable(grid[y][x + 1]);
     const along = !passable(grid[y - 1][x]) && !passable(grid[y + 1][x]);
     if (across !== along) spots.push({ x, y });
@@ -526,6 +611,7 @@ function buildTower(index, L, rand) {
       m.lasers.push({ x: s.x + 0.5, y: s.y + 0.5, phase: rand() * 3 });
     }
   }
+  furnishRooms(m, rand);
   addHallDetails(m, rand, true);
   m.startAngle = grid[1][2] === HALL ? 0 : Math.PI / 2;
   return m;
@@ -761,6 +847,9 @@ function enterLevel(index, opts = {}) {
   zapWait = 0;
   currentRoom = -1;
   for (const ex of map.exits) ex.wasNear = Math.hypot(ex.x - px, ex.y - py) < 0.55;
+  eyeZ = 0.5;
+  walk = null;
+  fadeIn = 0.6;
   state = opts.skipIntro ? "play" : "intro";
 }
 
@@ -796,6 +885,9 @@ function checkMission() {
   }
 }
 
+function exitOpen(ex) { return !ex.locked && (!ex.needsMission || missionDone); }
+
+// Stepping onto the stairs (or a door): walk down them if they're open, or say why not
 function useExit(ex) {
   if (ex.locked) {
     showMessage(ex.lockedText, "#ff8a9d", 2.8);
@@ -807,15 +899,35 @@ function useExit(ex) {
     playSound("locked");
     return;
   }
+  walk = { ex, t: 0, length: ex.style === "door" ? 0.8 : 1.3, fromX: px, fromY: py };
+  playSound("stairs");
+}
+
+// Each moment of walking down (or up) the stairs: you keep walking, your eyes go down (or up),
+// and the screen fades out. Then you arrive on the next level.
+function updateWalk(dt) {
+  walk.t += dt;
+  const p = Math.min(1, walk.t / walk.length);
+  const ex = walk.ex;
+  ang += Math.atan2(Math.sin(Math.atan2(ex.dir[1], ex.dir[0]) - ang), Math.cos(Math.atan2(ex.dir[1], ex.dir[0]) - ang)) * Math.min(1, dt * 6);
+  px = walk.fromX + (ex.x + ex.dir[0] * 0.15 - walk.fromX) * p;
+  py = walk.fromY + (ex.y + ex.dir[1] * 0.15 - walk.fromY) * p;
+  eyeZ = ex.style === "down" ? 0.5 - 0.42 * p : ex.style === "up" ? 0.5 + 0.38 * p : 0.5;
+  stepTimer -= dt;
+  if (stepTimer <= 0) { playSound("step"); stepTimer = 0.25; }
+  if (p >= 1) { walk = null; finishExit(ex); }
+}
+
+function finishExit(ex) {
   if (ex.to === "won") {
     state = "won";
     playSound("win");
     if (points > best) { best = points; saveNumber("foxfire-best", best); }
     saveNumber("foxfire-level", 0); // you finished: next time starts fresh
     saveNumber("foxfire-points", 0);
+    eyeZ = 0.5;
     return;
   }
-  playSound("stairs");
   enterLevel(ex.to);
 }
 
@@ -1123,7 +1235,9 @@ function update(dt) {
   message.t = Math.max(0, message.t - dt);
   if (state === "title") { ang += dt * 0.25; return; } // slowly look around behind the title
   updateDoors(dt);
+  fadeIn = Math.max(0, fadeIn - dt);
   if (state !== "play" || paused) return;
+  if (walk) { updateWalk(dt); return; } // walking down the stairs: the game moves you
 
   // Turning
   const turn = (isDown("arrowright", "e") || controlHeld("right") ? 1 : 0) -
@@ -1190,7 +1304,7 @@ function update(dt) {
     const near = Math.hypot(ex.x - px, ex.y - py) < 0.55;
     const justArrived = near && !ex.wasNear; // only try once each time you step onto it
     ex.wasNear = near;
-    if (justArrived) { useExit(ex); if (state !== "play" || map.exits.indexOf(ex) < 0) return; }
+    if (justArrived) { useExit(ex); if (walk) return; }
   }
 }
 
@@ -1243,6 +1357,7 @@ function draw() {
 
   const dirX = Math.cos(ang), dirY = Math.sin(ang);
   const plX = -dirY * SETTINGS.fov, plY = dirX * SETTINGS.fov;
+  cam = { dirX, dirY, plX, plY };
   if (map.scenery.length) drawScenery(dirX, dirY, plX, plY);
 
   // The walls: one ray for every strip of the screen
@@ -1272,13 +1387,20 @@ function draw() {
     dist = Math.max(0.05, side === 0 ? sdx - ddx : sdy - ddy);
     zBuffer[col] = dist;
     const lineH = H / dist;
-    const top = half - lineH / 2;
+    const top = half + (eyeZ - 1) * lineH; // lower eyes (going down stairs) make the walls look taller
     const fog = Math.min(1, dist / SETTINGS.viewDistance) * (map.outdoor ? 0.6 : 1);
     const light = side === 1 ? 0.78 : 1;
     drawWallStrip(col * COL_W, top, lineH, wallX, type, mx, my, light, fog, wallRGB, trimRGB, fogRGB, open);
   }
 
   drawSprites(dirX, dirY, plX, plY);
+
+  // Fade to black at the bottom of the stairs, and back in on the new level
+  const fade = walk ? Math.max(0, (walk.t / walk.length - 0.3) / 0.55) : fadeIn / 0.6;
+  if (fade > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(1, fade)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
 }
 
 // ---------- What each kind of wall looks like ----------
@@ -1336,6 +1458,42 @@ function drawWallStrip(x, top, lineH, wallX, type, mx, my, light, fog, wallRGB, 
     if (u > 0.3 && u < 0.7) paint(0.18, 0.36, [170, 215, 240]);           // window
     if (u > 0.3 && u < 0.7) paint(0.42, 0.48, rgbOf(level().glow), 0.9); // sign
     if (u > 0.8 && u < 0.86) paint(0.52, 0.57, [235, 220, 150]);         // handle
+    return;
+  }
+  if (type === COUNTER) {
+    // The cafeteria's lunch counter: a menu board, trays of food, and a shiny metal counter
+    paint(0, 1, wallRGB);
+    paint(0.12, 0.34, [28, 30, 34]);                                   // menu board
+    const lineB = Math.floor(wallX * 10);
+    for (const [v, c] of [[0.17, [255, 210, 63]], [0.23, [255, 255, 255]], [0.29, [125, 255, 154]]]) {
+      if ((lineB + Math.round(v * 100)) % 3 !== 0 && wallX > 0.08 && wallX < 0.92) paint(v, v + 0.02, c);
+    }
+    paint(0.44, 0.46, [200, 230, 245]);                                // the glass sneeze guard
+    const FOODS = [[220, 60, 50], [250, 205, 60], [90, 175, 70], [170, 110, 60], [255, 150, 60], [240, 240, 230]];
+    const f = Math.floor(wallX * 5);
+    if ((wallX * 5) % 1 > 0.1) paint(0.5, 0.56, FOODS[(f + mx * 2 + my) % FOODS.length]); // trays of food
+    paint(0.56, 0.58, [215, 220, 228]);                                // the counter top
+    paint(0.58, 0.95, [170, 176, 186], ((wallX * 6) % 1 < 0.05) ? 0.8 : 1);
+    return;
+  }
+  if (type === FIREPLACE) {
+    // A stone fireplace with a crackling fire
+    paint(0, 1, [128, 120, 112]);
+    for (let r = 0; r < 8; r++) { // stone blocks
+      const y = r * 0.125;
+      paint(y, y + 0.008, [90, 84, 78]);
+      if (((wallX * 4 + (r % 2) * 0.5) % 1) < 0.04) paint(y, y + 0.125, [90, 84, 78]);
+    }
+    paint(0.5, 0.54, [110, 70, 40]);                                   // the wooden mantel
+    if (wallX > 0.2 && wallX < 0.8) {
+      paint(0.58, 0.95, [20, 12, 10]);                                 // the opening
+      const t = performance.now() / 1000;
+      const flick = 0.5 + 0.5 * Math.sin(t * 9 + wallX * 30) * Math.sin(t * 5.3 + wallX * 13);
+      const flameTop = 0.95 - (0.12 + flick * 0.18) * (1 - Math.abs(wallX - 0.5) * 2.2);
+      paint(flameTop, 0.95, [255, 120, 30]);
+      paint(Math.min(0.94, flameTop + 0.06), 0.95, [255, 210, 80]);
+      paint(0.92, 0.95, [90, 50, 30]);                                 // logs
+    }
     return;
   }
   if (type === FANCY || type === PAINTING) {
@@ -1548,7 +1706,7 @@ function drawSprites(dirX, dirY, plX, plY) {
 }
 
 // Where something at height z (0 = floor, 1 = ceiling) appears on screen
-function screenY(z, size) { return H / 2 + (0.5 - z) * size; }
+function screenY(z, size) { return H / 2 + (eyeZ - z) * size; }
 
 function glowBehind(x, y, r, color) {
   const g = ctx.createRadialGradient(x, y, 0, x, y, r);
@@ -1698,7 +1856,92 @@ function drawHorseshoe(x, size, it, t) { // a shiny silver horseshoe
 const ITEM_DRAWERS = { crystal: drawCrystal, key: drawKey, egg: drawEgg, star: drawStar, flame: drawFlame, horseshoe: drawHorseshoe };
 
 // ---------- Exits: stairs, doors to the towers and the pyramid, the way outside ----------
+// Real stairs you can walk down (or up): steps, railings and a sign above them
+function drawStairway(ex, t) {
+  const L = level();
+  const open = exitOpen(ex);
+  const [dx, dy] = ex.dir, ax = -dy, ay = dx;            // along the stairs, and across them
+  const down = ex.style === "down";
+  const steps = 6, rise = down ? 0.06 : 0.13, run = 0.9 / steps, half = 0.42;
+  // A point on the stairs: a = along (-0.45 is the top/bottom you walk onto), s = across, z = height
+  const pt = (a, s, z) => {
+    const p = project(ex.x + dx * a + ax * s, ex.y + dy * a + ay * s, cam.dirX, cam.dirY, cam.plX, cam.plY);
+    return p.depth > 0.06 ? [p.sx, screenY(z, p.size)] : null;
+  };
+  const shape = (pts, color) => {
+    if (pts.some(p => !p)) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const p of pts.slice(1)) ctx.lineTo(p[0], p[1]);
+    ctx.closePath();
+    ctx.fill();
+  };
+  const line = (p1, p2, color, width) => {
+    if (!p1 || !p2) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(p1[0], p1[1]);
+    ctx.lineTo(p2[0], p2[1]);
+    ctx.stroke();
+  };
+  const stone = rgbOf(L.trim), dark = rgbOf(L.wall);
+
+  if (down) {
+    // A hole in the floor with steps going down into the dark
+    shape([pt(-0.45, -half, 0), pt(-0.45, half, 0), pt(0.45, half, 0), pt(0.45, -half, 0)], "#040406");
+    const bottom = -steps * rise;
+    shape([pt(0.45, -half, 0), pt(0.45, half, 0), pt(0.45, half, bottom), pt(0.45, -half, bottom)], css(dark, 0.55)); // back wall
+    for (const s of [-half, half]) {                                                                                  // side walls
+      shape([pt(-0.45, s, 0), pt(0.45, s, 0), pt(0.45, s, bottom), pt(-0.45, s, -rise)], css(dark, 0.4));
+    }
+    for (let i = steps - 1; i >= 0; i--) {
+      const a0 = -0.45 + i * run, z = -(i + 1) * rise;
+      const shade = 1 - i * 0.1;
+      shape([pt(a0, -half, z), pt(a0, half, z), pt(a0 + run, half, z), pt(a0 + run, -half, z)], css(mix(stone, [0, 0, 0], 1 - shade)));
+      line(pt(a0, -half, z), pt(a0, half, z), css(stone, Math.min(1.2, shade + 0.2)), 2);
+    }
+  } else {
+    // Steps going up, with solid sides
+    for (const s of [-half, half]) {
+      shape([pt(-0.45, s, 0), pt(0.45, s, 0), pt(0.45, s, steps * rise), pt(0.45 - run, s, steps * rise)], css(dark, 0.7));
+    }
+    for (let i = steps - 1; i >= 0; i--) {
+      const a0 = -0.45 + i * run, z0 = i * rise, z1 = (i + 1) * rise;
+      shape([pt(a0, -half, z1), pt(a0, half, z1), pt(a0 + run, half, z1), pt(a0 + run, -half, z1)], css(stone));   // tread
+      shape([pt(a0, -half, z0), pt(a0, half, z0), pt(a0, half, z1), pt(a0, -half, z1)], css(stone, 0.7));          // riser
+    }
+  }
+
+  // Railings on both sides
+  const railTop = 0.5, endZ = down ? -steps * rise : steps * rise;
+  for (const s of [-half - 0.03, half + 0.03]) {
+    line(pt(-0.45, s, 0), pt(-0.45, s, railTop), "#c9ccd6", 3);
+    line(pt(0.45, s, endZ), pt(0.45, s, endZ + railTop), "#c9ccd6", 3);
+    line(pt(-0.45, s, railTop), pt(0.45, s, endZ + railTop), "#e3e6ee", 3);
+  }
+
+  // Locked: a red rope across the top
+  if (!open) line(pt(-0.45, -half, 0.32), pt(-0.45, half, 0.32), "#ff3b4a", 4);
+
+  // A sign above the stairs
+  const sign = project(ex.x - dx * 0.45, ex.y - dy * 0.45, cam.dirX, cam.dirY, cam.plX, cam.plY);
+  if (sign.depth > 0.3) {
+    const fontSize = Math.max(9, sign.size * 0.07);
+    const y = screenY(0.95, sign.size);
+    const color = open ? L.glow : "#ff8a9d";
+    if (open) glowBehind(sign.sx, y, sign.size * 0.3, L.glow);
+    ctx.font = `bold ${fontSize}px Trebuchet MS`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(open ? `${ex.label} ${down ? "▼" : "▲"}` : "LOCKED", sign.sx, y);
+  }
+}
+
 function drawExit(x, size, ex, t) {
+  if (ex.style !== "door") { drawStairway(ex, t); return; }
   const L = level();
   const open = !ex.locked && (!ex.needsMission || missionDone);
   const color = open ? (map.outdoor ? "#ffd84a" : L.glow) : "#777777";
@@ -2066,7 +2309,44 @@ function drawStinkCloud(x, size, d, t) {
   }
 }
 
+// The cafeteria
+function drawLunchTable(x, size, d) {
+  box(x, size, 1.5, 0.3, 0.34, "#d9dde3");                     // a long white table
+  box(x, size, 1.4, 0.0, 0.3, "rgba(80,85,95,0.9)");
+  box(x, size, 1.5, 0.12, 0.17, "#3f6fb5");                     // a bench in front
+  const FOODS = ["#e03c32", "#fac83c", "#5aaf46", "#aa6e3c", "#ff963c"];
+  for (let i = -2; i <= 2; i++) {                               // lunch trays with food on them
+    const tx = x + i * size * 0.28;
+    box(tx, size, 0.2, 0.34, 0.355, "#8a8f99");
+    ctx.fillStyle = FOODS[(i + 2 + Math.floor(d.phase * 3)) % FOODS.length];
+    ctx.beginPath();
+    ctx.arc(tx - size * 0.03, screenY(0.37, size), size * 0.025, 0, Math.PI * 2);
+    ctx.fill();
+    box(tx + size * 0.05, size, 0.03, 0.355, 0.42, "#ffffff");  // a carton of milk
+  }
+}
+
+function drawTrashCan(x, size) {
+  box(x, size, 0.26, 0, 0.42, "#5a6270");
+  box(x, size, 0.3, 0.42, 0.46, "#3e444e");
+  box(x - size * 0.05, size, 0.03, 0.05, 0.38, "#6c7482");
+}
+
+// The common room
+function drawBeanbag(x, size, d) {
+  const colors = ["#e85d75", "#5d9be8", "#f2b134", "#7fd46b"];
+  ctx.fillStyle = colors[Math.floor(d.phase * 10) % colors.length];
+  ctx.beginPath();
+  ctx.ellipse(x, screenY(0.13, size), size * 0.22, size * 0.14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.25)";
+  ctx.beginPath();
+  ctx.ellipse(x - size * 0.06, screenY(0.18, size), size * 0.07, size * 0.04, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 const DECOR_DRAWERS = {
+  lunchTable: drawLunchTable, trashCan: drawTrashCan, beanbag: drawBeanbag,
   desk: drawDesk, teacherDesk: drawTeacherDesk, readingTable: drawReadingTable,
   cauldron: drawCauldron, globe: drawGlobe, starOrb: drawStarOrb, tank: drawTank,
   bookPile: drawBookPile, crystalOrb: drawCrystalOrb, plant: drawPlant, lamp: drawLamp,
@@ -2087,7 +2367,8 @@ function drawMap() {
   ctx.fillStyle = map.outdoor ? "rgba(40,100,40,0.7)" : "rgba(0,0,0,0.6)";
   ctx.fillRect(x0 - 4, y0 - 4, boxSize + 8, boxSize + 8);
   const mapColors = { [WALL]: L.trim, [LOCKER]: L.glow, [SHELF]: "#a0683a", [BOARD]: "#3f9a6c", [BANNER]: L.glow,
-                      [DOOR]: "#c48a4a", [GLASS]: "#9fd8ff", [HEDGE]: "#2f7d3a", [FANCY]: "#8a4a2a", [PAINTING]: "#e8c25a" };
+                      [DOOR]: "#c48a4a", [GLASS]: "#9fd8ff", [HEDGE]: "#2f7d3a", [FANCY]: "#8a4a2a", [PAINTING]: "#e8c25a",
+                      [COUNTER]: "#c0c6cf", [FIREPLACE]: "#ff7a2a" };
   ctx.globalAlpha = 0.8;
   for (let y = 0; y < map.size; y++) {
     for (let x = 0; x < map.size; x++) {

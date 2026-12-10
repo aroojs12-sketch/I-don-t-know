@@ -45,11 +45,17 @@ The school halls get bigger the deeper you go. Getting outside from the principa
 ### Outside, the Elite towers and the glass pyramid
 
 - **Outside:** a sunny courtyard with grass, hedges, trees, benches, lamp posts and a fountain. To the north, the **Gold and Silver Towers** twist around each other. To the east stands the **giant glass pyramid**. Its door stays locked until you've beaten the Elite levels.
-- **The Elite levels** are hard: big golden and silver mazes with **laser traps**. A laser flashes before it switches on. If it zaps you, you go back to the start of that level.
+- **The Elite levels** are hard: big golden and silver mazes with **laser traps**. Each tower also has 2 classrooms and a cozy **Common Room** with a crackling fireplace, bookshelves, sofas, beanbags and a coffee table. A laser flashes before it switches on. If it zaps you, you go back to the start of that level.
 - **The glass pyramid** is brightly lit, with glass walls you can look outside through. Each floor is smaller than the one below, like a real pyramid. Watch out for **lasers**, and for **holes** in the floor (yellow rings): fall in one and you drop all the way down to **floor 1**!
 - **The principal's office** at the top is very fancy: a huge desk with papers and a golden lamp, sofas, plants, bookshelves, paintings, chandeliers and a trophy. Walk up to the desk and press **Space** (or tap **DROP**) to drop the stinkbomb. Then get to the **way outside**!
 
-### Classrooms, the library and lockers
+### Stairs you walk down
+
+The stairs are real steps going down into the floor (or up, in the towers and the pyramid), with railings and a sign. Walk onto them and you keep walking: your view sinks (or rises) as you go down the steps, the screen fades, and you arrive on the next level. Locked stairs have a red rope across them. Doors outside work the same way: you walk through them.
+
+### Classrooms, the cafeteria, the library and lockers
+
+- **The Cafeteria:** on the Gremlin level, with a long lunch counter full of food and a menu board, long lunch tables with benches and trays of food, and trash cans.
 
 - **Classrooms:** every level has 2 or 3, with wooden **doors** that slide open by themselves when you walk up (and close again after). Each has a chalkboard, rows of desks, a teacher's desk and something for its subject: a bubbling cauldron in **Alchemy**, a turning globe in **Elvin History**, a glowing model of the stars in **Universe Studies**, a tank with fish, seaweed and bubbles in **Multispeciesial Studies**, piles of books in **Linguistics** and a floating crystal in **Metaphysics**. The room's name pops up when you walk in.
 - **The Library:** on the Yeti level, a big room lined with bookshelves, with rows of shelves to walk between, reading tables and lamps.
