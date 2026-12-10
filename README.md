@@ -51,7 +51,7 @@ The school halls get bigger the deeper you go. Getting outside from the principa
 
 ### Stairs you walk down
 
-The stairs are real steps going down into the floor (or up, in the towers and the pyramid), with railings and a sign. Walk onto them and you keep walking: your view sinks (or rises) as you go down the steps, the screen fades, and you arrive on the next level. Locked stairs have a red rope across them. Doors outside work the same way: you walk through them.
+The stairs are at the end of a hallway: real steps going down into the floor (or up, in the towers and the pyramid), with railings and a sign. **You walk down them yourself**: your view sinks with every step, and you can stop or walk back up. At the bottom (or top) there's a **door** with the next level's name above it. Walk up to it, it slides open with light shining through, and you step through into the next level. Locked stairs have a red rope across them and you can't step on until you finish the mission.
 
 ### Classrooms, the cafeteria, the library and lockers
 

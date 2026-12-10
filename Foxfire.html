@@ -392,15 +392,18 @@ function setExitDirections(m) {
 }
 
 // The furthest open square: a long walk, and far away across the map too
+// Stairs go at the end of a hallway (a dead end) when there is one, so they're a real stairwell
 function furthest(grid, dist, onlyCenters) {
-  let best = null;
+  let best = null, bestEnd = null;
   for (let y = 0; y < grid.length; y++) for (let x = 0; x < grid.length; x++) {
     if (grid[y][x] !== HALL || dist[y][x] < 0) continue;
     if (onlyCenters && (x % 2 === 0 || y % 2 === 0)) continue;
     const score = dist[y][x] + 2 * (x + y);
     if (!best || score > best.score) best = { x, y, score };
+    const ways = DIRS.filter(([dx, dy]) => grid[y + dy] && passable(grid[y + dy][x + dx])).length;
+    if (ways === 1 && (!bestEnd || score > bestEnd.score)) bestEnd = { x, y, score };
   }
-  return best;
+  return bestEnd || best;
 }
 
 // ----- Rooms: classrooms, the library, the cafeteria and the common room -----
@@ -887,32 +890,59 @@ function checkMission() {
 
 function exitOpen(ex) { return !ex.locked && (!ex.needsMission || missionDone); }
 
-// Stepping onto the stairs (or a door): walk down them if they're open, or say why not
+// Why the stairs (or a door) won't let you through
+function lockedMessage(ex) {
+  showMessage(ex.locked ? ex.lockedText : `Locked. ${level().mission.text.replace(/[.!]$/, "")}!`, "#ff8a9d", 2.8);
+  playSound("locked");
+}
+
+// Stepping into a doorway (outside, or the way outside): walk through it if it's open
 function useExit(ex) {
-  if (ex.locked) {
-    showMessage(ex.lockedText, "#ff8a9d", 2.8);
-    playSound("locked");
-    return;
-  }
-  if (ex.needsMission && !missionDone) {
-    showMessage(`Locked. ${level().mission.text.replace(/[.!]$/, "")}!`, "#ff8a9d", 2.8);
-    playSound("locked");
-    return;
-  }
-  walk = { ex, t: 0, length: ex.style === "door" ? 0.8 : 1.3, fromX: px, fromY: py };
+  if (!exitOpen(ex)) { lockedMessage(ex); return; }
+  walk = { ex, t: 0, length: 0.8, fromX: px, fromY: py };
   playSound("stairs");
 }
 
-// Each moment of walking down (or up) the stairs: you keep walking, your eyes go down (or up),
-// and the screen fades out. Then you arrive on the next level.
+// How deep the stairs go down (or how high they go up), in wall heights
+const STAIR_HEIGHT = 0.36;
+
+// How far along the stairs you are: 0 at the top step, 1 at the door at the bottom (or -1 if you're not on them)
+function stairProgress(ex) {
+  if (Math.floor(px) !== Math.floor(ex.x) || Math.floor(py) !== Math.floor(ex.y)) return -1;
+  return Math.max(0, Math.min(1, (px - ex.x) * ex.dir[0] + (py - ex.y) * ex.dir[1] + 0.5));
+}
+
+// Walking down the stairs: your eyes go down with every step, and the door at the bottom
+// slides open as you reach it. Walk through the door to get to the next level.
+function updateStairs(ex, dt) {
+  const near = Math.hypot(ex.x - px, ex.y - py) < 1.0;
+  const justArrived = near && !ex.wasNear;
+  ex.wasNear = near;
+  if (!exitOpen(ex)) { if (justArrived) lockedMessage(ex); return false; }
+  const a = stairProgress(ex);
+  if (a >= 0) eyeZ = 0.5 + (ex.style === "down" ? -1 : 1) * STAIR_HEIGHT * Math.min(1, a / 0.75);
+  const wantOpen = a > 0.45;
+  if (wantOpen && !ex.doorOpening) playSound("door");
+  ex.doorOpening = wantOpen;
+  ex.doorOpen = Math.max(0, Math.min(1, (ex.doorOpen || 0) + (wantOpen ? 1 : -1) * dt * 2.5));
+  if (a > 0.7 && ex.doorOpen > 0.8) { // through the door!
+    walk = { ex, t: 0, length: 0.5, fromX: px, fromY: py };
+    playSound("stairs");
+    return true;
+  }
+  return false;
+}
+
+// Walking through a door: you keep walking, and the screen fades. Then you arrive on the next level.
 function updateWalk(dt) {
   walk.t += dt;
   const p = Math.min(1, walk.t / walk.length);
   const ex = walk.ex;
-  ang += Math.atan2(Math.sin(Math.atan2(ex.dir[1], ex.dir[0]) - ang), Math.cos(Math.atan2(ex.dir[1], ex.dir[0]) - ang)) * Math.min(1, dt * 6);
-  px = walk.fromX + (ex.x + ex.dir[0] * 0.15 - walk.fromX) * p;
-  py = walk.fromY + (ex.y + ex.dir[1] * 0.15 - walk.fromY) * p;
-  eyeZ = ex.style === "down" ? 0.5 - 0.42 * p : ex.style === "up" ? 0.5 + 0.38 * p : 0.5;
+  if (ex.style === "door") {
+    ang += Math.atan2(Math.sin(Math.atan2(ex.dir[1], ex.dir[0]) - ang), Math.cos(Math.atan2(ex.dir[1], ex.dir[0]) - ang)) * Math.min(1, dt * 6);
+    px = walk.fromX + (ex.x + ex.dir[0] * 0.15 - walk.fromX) * p;
+    py = walk.fromY + (ex.y + ex.dir[1] * 0.15 - walk.fromY) * p;
+  }
   stepTimer -= dt;
   if (stepTimer <= 0) { playSound("step"); stepTimer = 0.25; }
   if (p >= 1) { walk = null; finishExit(ex); }
@@ -1300,7 +1330,9 @@ function update(dt) {
   if (state !== "play") return;
 
   // Exits: stairs, tower doors, the way outside
+  eyeZ = 0.5;
   for (const ex of map.exits) {
+    if (ex.style !== "door") { if (updateStairs(ex, dt)) return; continue; }
     const near = Math.hypot(ex.x - px, ex.y - py) < 0.55;
     const justArrived = near && !ex.wasNear; // only try once each time you step onto it
     ex.wasNear = near;
@@ -1327,8 +1359,12 @@ function isDown(...names) { return names.some(n => keys[n]); }
 function move(dx, dy) {
   const r = 0.22;
   const bumps = (x, y) => map.decor.some(d => d.solid && Math.hypot(d.x - x, d.y - y) < d.r + r);
-  const free = (x, y) => !isWall(x - r, y - r) && !isWall(x + r, y - r) && !isWall(x - r, y + r) &&
-                         !isWall(x + r, y + r) && !bumps(x, y);
+  // Locked stairs have a rope across them: you can't step on until they open
+  const roped = (x, y) => map.exits.some(ex => ex.style !== "door" && !exitOpen(ex) &&
+    Math.floor(x) === Math.floor(ex.x) && Math.floor(y) === Math.floor(ex.y));
+  const blocked = (x, y) => isWall(x, y) || roped(x, y);
+  const free = (x, y) => !blocked(x - r, y - r) && !blocked(x + r, y - r) && !blocked(x - r, y + r) &&
+                         !blocked(x + r, y + r) && !bumps(x, y);
   if (free(px + dx, py)) px += dx;
   if (free(px, py + dy)) py += dy;
 }
@@ -1683,6 +1719,13 @@ function drawSprites(dirX, dirY, plX, plY) {
   list.sort((a, b) => b.depth - a.depth);
 
   for (const s of list) {
+    // Standing on (or right next to) the stairs: draw all of them, nothing is in the way
+    if (s.draw === drawExit && s.data.style !== "door" && Math.hypot(s.x - px, s.y - py) < 1.3) {
+      ctx.save();
+      s.draw(s.sx, s.size, s.data, t, s.depth);
+      ctx.restore();
+      continue;
+    }
     if (s.depth < 0.15 || s.depth > SETTINGS.viewDistance + 4) continue;
     const halfW = s.size * (s.wide ? 0.8 : 0.3);
     const c0 = Math.max(0, Math.floor((s.sx - halfW) / COL_W));
@@ -1862,8 +1905,9 @@ function drawStairway(ex, t) {
   const open = exitOpen(ex);
   const [dx, dy] = ex.dir, ax = -dy, ay = dx;            // along the stairs, and across them
   const down = ex.style === "down";
-  const steps = 6, rise = down ? 0.06 : 0.13, run = 0.9 / steps, half = 0.42;
-  // A point on the stairs: a = along (-0.45 is the top/bottom you walk onto), s = across, z = height
+  const steps = 6, rise = STAIR_HEIGHT / steps, run = 0.9 / steps, half = 0.42;
+  const end = down ? -STAIR_HEIGHT : STAIR_HEIGHT;       // the height of the bottom (or top) of the stairs
+  // A point on the stairs: a = along (-0.45 is where you step on, 0.45 is the door), s = across, z = height
   const pt = (a, s, z) => {
     const p = project(ex.x + dx * a + ax * s, ex.y + dy * a + ay * s, cam.dirX, cam.dirY, cam.plX, cam.plY);
     return p.depth > 0.06 ? [p.sx, screenY(z, p.size)] : null;
@@ -1877,6 +1921,7 @@ function drawStairway(ex, t) {
     ctx.closePath();
     ctx.fill();
   };
+  const rect = (a, s0, s1, z0, z1, color) => shape([pt(a, s0, z0), pt(a, s1, z0), pt(a, s1, z1), pt(a, s0, z1)], color);
   const line = (p1, p2, color, width) => {
     if (!p1 || !p2) return;
     ctx.strokeStyle = color;
@@ -1888,46 +1933,79 @@ function drawStairway(ex, t) {
   };
   const stone = rgbOf(L.trim), dark = rgbOf(L.wall);
 
-  if (down) {
-    // A hole in the floor with steps going down into the dark
-    shape([pt(-0.45, -half, 0), pt(-0.45, half, 0), pt(0.45, half, 0), pt(0.45, -half, 0)], "#040406");
-    const bottom = -steps * rise;
-    shape([pt(0.45, -half, 0), pt(0.45, half, 0), pt(0.45, half, bottom), pt(0.45, -half, bottom)], css(dark, 0.55)); // back wall
-    for (const s of [-half, half]) {                                                                                  // side walls
-      shape([pt(-0.45, s, 0), pt(0.45, s, 0), pt(0.45, s, bottom), pt(-0.45, s, -rise)], css(dark, 0.4));
+  // The door at the bottom (or top) of the stairs. It slides open to show the next level's light.
+  const drawDoor = () => {
+    const d0 = end, d1 = end + 0.62, opening = ex.doorOpen || 0;
+    rect(0.47, -half, half, Math.min(0, d0), Math.max(1, d1), css(dark, 0.6));     // the wall around the door
+    rect(0.46, -0.32, 0.32, d0, d1 + 0.04, "#3a2414");                             // the door frame
+    rect(0.455, -0.28, 0.28, d0, d1, opening > 0 ? "#fff6d8" : "#1a1a1a");          // light from the next level
+    if (opening > 0.05) {
+      const p = pt(0.45, 0, (d0 + d1) / 2);
+      const q = project(ex.x + dx * 0.45, ex.y + dy * 0.45, cam.dirX, cam.dirY, cam.plX, cam.plY);
+      if (p && q.depth > 0.06) glowBehind(p[0], p[1], q.size * 0.4 * opening, "#fff1b8");
     }
+    const left = -0.28 + 0.56 * opening;                                            // the door slides to the side
+    if (left < 0.28) {
+      rect(0.45, left, 0.28, d0, d1, "#7a4a22");
+      if (0.27 - left > 0.2) rect(0.448, left + 0.08, Math.min(0.27, left + 0.36), d1 - 0.22, d1 - 0.08, "#a9d6ef"); // window
+      rect(0.448, Math.min(0.27, left + 0.44), Math.min(0.28, left + 0.48), d0 + 0.28, d0 + 0.33, "#e8c25a");          // handle
+    }
+    // The next level's name on a sign above the door
+    const next = typeof ex.to === "number" ? LEVELS[ex.to] : null;
+    const sign = project(ex.x + dx * 0.44, ex.y + dy * 0.44, cam.dirX, cam.dirY, cam.plX, cam.plY);
+    if (next && sign.depth > 0.25) {
+      const fontSize = Math.max(8, sign.size * 0.045);
+      ctx.font = `bold ${fontSize}px Trebuchet MS`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = next.glow;
+      ctx.fillText(next.name.toUpperCase(), sign.sx, screenY(d1 + 0.09, sign.size));
+    }
+  };
+
+  if (down) {
+    // A stairwell in the floor: dark walls going down, the door at the bottom, and the steps
+    shape([pt(-0.45, -half, 0), pt(-0.45, half, 0), pt(0.45, half, 0), pt(0.45, -half, 0)], "#040406");
+    for (const s of [-half, half]) {
+      shape([pt(-0.45, s, 0), pt(0.45, s, 0), pt(0.45, s, end), pt(-0.45, s, -rise)], css(dark, 0.45));
+    }
+    drawDoor();
     for (let i = steps - 1; i >= 0; i--) {
       const a0 = -0.45 + i * run, z = -(i + 1) * rise;
-      const shade = 1 - i * 0.1;
+      const shade = 1 - i * 0.09;
       shape([pt(a0, -half, z), pt(a0, half, z), pt(a0 + run, half, z), pt(a0 + run, -half, z)], css(mix(stone, [0, 0, 0], 1 - shade)));
-      line(pt(a0, -half, z), pt(a0, half, z), css(stone, Math.min(1.2, shade + 0.2)), 2);
+      rect(a0, -half, half, z, z + rise, css(stone, shade * 0.6));
+      line(pt(a0, -half, z), pt(a0, half, z), css(stone, Math.min(1.2, shade + 0.25)), 2);
     }
   } else {
-    // Steps going up, with solid sides
+    // Steps going up to a door at the top
+    drawDoor();
     for (const s of [-half, half]) {
-      shape([pt(-0.45, s, 0), pt(0.45, s, 0), pt(0.45, s, steps * rise), pt(0.45 - run, s, steps * rise)], css(dark, 0.7));
+      shape([pt(-0.45, s, 0), pt(0.45, s, 0), pt(0.45, s, end), pt(0.45 - run, s, end)], css(dark, 0.7));
     }
     for (let i = steps - 1; i >= 0; i--) {
       const a0 = -0.45 + i * run, z0 = i * rise, z1 = (i + 1) * rise;
       shape([pt(a0, -half, z1), pt(a0, half, z1), pt(a0 + run, half, z1), pt(a0 + run, -half, z1)], css(stone));   // tread
-      shape([pt(a0, -half, z0), pt(a0, half, z0), pt(a0, half, z1), pt(a0, -half, z1)], css(stone, 0.7));          // riser
+      rect(a0, -half, half, z0, z1, css(stone, 0.7));                                                              // riser
     }
   }
 
   // Railings on both sides
-  const railTop = 0.5, endZ = down ? -steps * rise : steps * rise;
   for (const s of [-half - 0.03, half + 0.03]) {
-    line(pt(-0.45, s, 0), pt(-0.45, s, railTop), "#c9ccd6", 3);
-    line(pt(0.45, s, endZ), pt(0.45, s, endZ + railTop), "#c9ccd6", 3);
-    line(pt(-0.45, s, railTop), pt(0.45, s, endZ + railTop), "#e3e6ee", 3);
+    line(pt(-0.45, s, 0), pt(-0.45, s, 0.5), "#c9ccd6", 3);
+    line(pt(0.45, s, end), pt(0.45, s, end + 0.5), "#c9ccd6", 3);
+    line(pt(-0.45, s, 0.5), pt(0.45, s, end + 0.5), "#e3e6ee", 3);
   }
 
-  // Locked: a red rope across the top
-  if (!open) line(pt(-0.45, -half, 0.32), pt(-0.45, half, 0.32), "#ff3b4a", 4);
+  // Locked: a red rope across the top step
+  if (!open) {
+    line(pt(-0.47, -half, 0.32), pt(-0.47, half, 0.32), "#ff3b4a", 5);
+    line(pt(-0.47, -half, 0.32), pt(-0.47, half, 0.32), "#ff8a95", 1.5);
+  }
 
   // A sign above the stairs
   const sign = project(ex.x - dx * 0.45, ex.y - dy * 0.45, cam.dirX, cam.dirY, cam.plX, cam.plY);
-  if (sign.depth > 0.3) {
+  if (sign.depth > 0.3 && stairProgress(ex) < 0) {
     const fontSize = Math.max(9, sign.size * 0.07);
     const y = screenY(0.95, sign.size);
     const color = open ? L.glow : "#ff8a9d";
