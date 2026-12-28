@@ -169,7 +169,7 @@ Press **4** or click **Scoreboard** on the menu to see the top 10 players. Each 
 - **OG (Endless Chaos):** ranked by each player's best points.
 - **Levels:** ranked by how many levels you finished without touching a red enemy or purple arrow. A touch counts even if your shield smashes it. If players are tied, the fastest total time wins.
 
-Scores are saved in your browser, so each device has its own scoreboard.
+Scores are saved in your browser, so each device has its own scoreboard. (On IU Arena they're saved to your IU account instead.)
 
 ### Avatars
 
@@ -276,4 +276,19 @@ Open `i-dont-know/game.js` in any text editor. At the top you'll find:
 - **`WALLS`**, **`LASERS`** and **`SPINNERS`**: the shapes used by levels. Add your own layouts here.
 - **`WORLDS`**: every world and its levels. Each level has a name, the task text, a goal (coins, gems, hugs, survive or points) and extras like a time limit, lives, enemy speed, hunters, walls, lasers and spinners. The comment above the list explains each one. Copy a level to add your own.
 
-`I-Dont-Know-Game.html` is a copy of `i-dont-know/index.html` and `i-dont-know/game.js` combined into one file, so changes to `i-dont-know/game.js` don't show up in it automatically.
+`I-Dont-Know-Game.html` is a copy of `i-dont-know/index.html` and `i-dont-know/game.js` combined into one file. It's rebuilt by the release command below.
+
+### IU Arena
+
+I Don't Know is also on IU Arena. It's the same game, built from the same `i-dont-know/game.js` into the `arena/` folder (Arena opens `arena/index.html`). On Arena your progress (level, best score, avatar, code name, scoreboard) is saved to your IU account instead of the browser. The trailer plan is in [IU-VIDEO.md](IU-VIDEO.md).
+
+**After changing the game, run this before pushing.** It rebuilds `arena/` and `I-Dont-Know-Game.html`, then tests both versions:
+
+```
+cd tests
+npm install                       # first time only
+npx playwright install chromium   # first time only
+npm test
+```
+
+Then commit the rebuilt files along with your change. If you push without rebuilding, Arena keeps the old version.

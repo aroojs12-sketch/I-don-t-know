@@ -344,6 +344,151 @@ const ctx = canvas.getContext("2d");
 const W = canvas.width;
 const H = canvas.height;
 
+// ---------- IU Arena ----------
+// Inside IU Arena, globalThis.IUArena is there and saves go to the player's IU account.
+// Everywhere else (GitHub Pages, your own computer) it's missing and nothing changes.
+const iu = globalThis.IUArena || null;
+// Arena's trailer recorder sets this before the game starts (see IU-VIDEO.md)
+const recording = globalThis.IUArenaRecording === true;
+
+// The game's clock and dice. Normally the real clock and Math.random. The demo recorder
+// swaps in a clock that counts frames and dice with a fixed seed, so every recording
+// of the trailer comes out exactly the same.
+let demoClock = null, demoDice = null;
+function nowMs() { return demoClock !== null ? demoClock : performance.now(); }
+function wallMs() { return demoClock !== null ? demoClock : Date.now(); }
+function rand() { return demoDice ? demoDice() : Math.random(); }
+function seededDice(seed) {
+  let s = (seed >>> 0) || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+}
+
+// ---------- Saving ----------
+// The game saves a few things: best score, level, avatar, code name, sound on/off and the
+// scoreboard. Off Arena they go in this browser (localStorage, the keys starting "idk-"),
+// just like before. In Arena they all go together in one checkpoint, "progress.v1", in the
+// player's IU account, so each player only ever sees their own progress.
+const SAVE_KEY = "progress.v1";
+const SAVE_FIELDS = { "idk-best": "best", "idk-level": "level", "idk-avatar": "avatar",
+                      "idk-name": "name", "idk-muted": "muted", "idk-scores": "scores" };
+const arenaSave = { data: {}, changed: new Set(), writing: null, again: false, rev: 0 };
+
+function getSaved(key) {
+  if (recording) return null;                  // the trailer recorder never reads or writes saves
+  if (!iu) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  const v = arenaSave.data[SAVE_FIELDS[key]];
+  if (v === undefined || v === null) return null;
+  return typeof v === "string" ? v : key === "idk-muted" ? (v ? "1" : "0") : key === "idk-scores" ? JSON.stringify(v) : String(v);
+}
+
+function setSaved(key, value) {
+  if (recording) return;
+  if (!iu) { try { localStorage.setItem(key, value); } catch (e) { /* ignore */ } return; }
+  const field = SAVE_FIELDS[key];
+  arenaSave.data[field] = field === "name" ? value
+                        : field === "muted" ? value === "1"
+                        : field === "scores" ? JSON.parse(value)
+                        : Number(value);
+  arenaSave.changed.add(field);
+  writeArenaSave();
+}
+
+// Check a saved checkpoint: right version, right types, numbers in range. Anything wrong is dropped.
+function checkSave(raw) {
+  let s = raw;
+  if (typeof s === "string") { try { s = JSON.parse(s); } catch (e) { return {}; } }
+  if (!s || typeof s !== "object" || s.v !== 1) return {};
+  const out = {};
+  const whole = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+  if (whole(s.best, 1e7)) out.best = s.best;
+  if (whole(s.level, LEVELS.length - 1)) out.level = s.level;
+  if (whole(s.avatar, AVATARS.length - 1)) out.avatar = s.avatar;
+  if (typeof s.name === "string" && s.name.length <= 40) out.name = s.name;
+  if (typeof s.muted === "boolean") out.muted = s.muted;
+  if (s.scores && typeof s.scores === "object") out.scores = checkScores(s.scores);
+  return out;
+}
+
+// Only well-formed scoreboard lines: a short name, and numbers that make sense
+function checkScores(s) {
+  const name = e => e && typeof e.name === "string" && e.name.length > 0 && e.name.length <= 40;
+  const og = (Array.isArray(s.og) ? s.og : [])
+    .filter(e => name(e) && Number.isFinite(e.points) && e.points >= 0 && e.points <= 1e7)
+    .slice(0, 500).map(e => ({ name: e.name, points: Math.floor(e.points) }));
+  const levels = (Array.isArray(s.levels) ? s.levels : [])
+    .filter(e => name(e) && e.times && typeof e.times === "object").slice(0, 500).map(e => {
+      const times = {};
+      for (const [k, t] of Object.entries(e.times)) {
+        const i = Number(k);
+        if (Number.isInteger(i) && i >= 0 && i < LEVELS.length && Number.isFinite(t) && t > 0 && t < 1e5) times[i] = t;
+      }
+      return { name: e.name, times };
+    });
+  return { og, levels };
+}
+
+// Two scoreboards together: each player keeps their best points and fastest times
+function mergeScores(a, b) {
+  const out = { og: [], levels: [] };
+  for (const e of [...(a.og || []), ...(b.og || [])]) {
+    const old = out.og.find(o => o.name.toLowerCase() === e.name.toLowerCase());
+    if (old) old.points = Math.max(old.points, e.points); else out.og.push({ name: e.name, points: e.points });
+  }
+  for (const e of [...(a.levels || []), ...(b.levels || [])]) {
+    let old = out.levels.find(o => o.name.toLowerCase() === e.name.toLowerCase());
+    if (!old) { old = { name: e.name, times: {} }; out.levels.push(old); }
+    for (const [k, t] of Object.entries(e.times)) old.times[k] = Math.min(old.times[k] || Infinity, t);
+  }
+  return out;
+}
+
+// Writing to IU: read what's saved now first, so an old tab that's been open a long time
+// can't wipe out newer progress. Only the things this tab changed are written over;
+// best scores and scoreboard times only ever get better.
+function writeArenaSave() {
+  if (arenaSave.writing) { arenaSave.again = true; return arenaSave.writing; }
+  arenaSave.writing = (async () => {
+    await new Promise(r => setTimeout(r, 150)); // gather quick changes (like scrolling avatars) into one save
+    let stored = {};
+    try { stored = checkSave(await iu.storage.getItem(SAVE_KEY)); } catch (e) { /* keep going */ }
+    const mine = arenaSave.data, next = Object.assign({}, stored);
+    for (const f of arenaSave.changed) if (mine[f] !== undefined) next[f] = mine[f];
+    next.best = Math.max(stored.best || 0, mine.best || 0);
+    next.scores = mergeScores(stored.scores || {}, mine.scores || {});
+    arenaSave.changed.clear();
+    arenaSave.data = Object.assign({}, next);
+    try { await iu.storage.setItem(SAVE_KEY, JSON.stringify(Object.assign({ v: 1 }, next))); } catch (e) { /* try again next time */ }
+  })().finally(() => {
+    arenaSave.writing = null;
+    if (arenaSave.again) { arenaSave.again = false; writeArenaSave(); }
+  });
+  return arenaSave.writing;
+}
+
+// Load the IU checkpoint when the game starts. The first time in Arena, bring over
+// any old progress saved in this browser, so nothing is lost.
+const saveReady = (async () => {
+  if (!iu || recording) return;
+  if (typeof iu.on === "function") iu.on("saved", e => { arenaSave.rev = (e && e.rev) || arenaSave.rev + 1; });
+  let raw = null;
+  try { raw = await iu.storage.getItem(SAVE_KEY); } catch (e) { /* no save yet */ }
+  let loaded = checkSave(raw);
+  if (raw === null || raw === undefined) {
+    try {
+      const old = {};
+      for (const [key, field] of Object.entries(SAVE_FIELDS)) {
+        const v = localStorage.getItem(key);
+        if (v !== null) old[field] = field === "name" ? v : field === "muted" ? v === "1" : field === "scores" ? JSON.parse(v) : Number(v);
+      }
+      loaded = checkSave(Object.assign({ v: 1 }, old));
+    } catch (e) { /* this browser has nothing, or can't be read here */ }
+  }
+  // Anything the player already changed while the save was loading wins
+  for (const f of arenaSave.changed) loaded[f] = arenaSave.data[f];
+  arenaSave.data = loaded;
+  applySavedProgress();
+})();
+
 // state is one of:
 //   "name"        typing your code name (the first page)
 //   "scores"      looking at the scoreboard
@@ -564,7 +709,7 @@ function playPop(t) {
   const buffer = audio.createBuffer(1, Math.floor(audio.sampleRate * len), audio.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < data.length; i++) {
-    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 4);
+    data[i] = (rand() * 2 - 1) * Math.pow(1 - i / data.length, 4);
   }
   const noise = audio.createBufferSource();
   noise.buffer = buffer;
@@ -581,33 +726,34 @@ function playPop(t) {
 window.addEventListener("keydown", e => {
   if (e.key.toLowerCase() === "m") {
     muted = !muted;
-    try { localStorage.setItem("idk-muted", muted ? "1" : "0"); } catch (err) { /* ignore */ }
+    setSaved("idk-muted", muted ? "1" : "0");
   }
 });
 function loadMuted() {
-  try { return localStorage.getItem("idk-muted") === "1"; } catch (e) { return false; }
+  return getSaved("idk-muted") === "1";
 }
 
 // ---------- Saving best score and level progress ----------
 function loadBest() {
-  try { return Number(localStorage.getItem("idk-best")) || 0; } catch (e) { return 0; }
+  const n = Number(getSaved("idk-best"));
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 function saveBest(v) {
-  try { localStorage.setItem("idk-best", String(v)); } catch (e) { /* ignore */ }
+  setSaved("idk-best", String(v));
 }
 function loadLevel() {
   try {
-    const n = Number(localStorage.getItem("idk-level")) || 0;
+    const n = Number(getSaved("idk-level")) || 0;
     return Math.min(Math.max(0, n), LEVELS.length - 1);
   } catch (e) { return 0; }
 }
 function saveLevel(n) {
   savedLevel = n;
-  try { localStorage.setItem("idk-level", String(n)); } catch (e) { /* ignore */ }
+  setSaved("idk-level", String(n));
 }
 function loadAvatar() {
   try {
-    const n = Number(localStorage.getItem("idk-avatar")) || 0;
+    const n = Number(getSaved("idk-avatar")) || 0;
     return n >= 0 && n < AVATARS.length ? n : 0;
   } catch (e) { return 0; }
 }
@@ -617,7 +763,7 @@ function setAvatar(n) {
   // Arrow keys can walk off the end of a page: slide to the page the new avatar is on
   const page = Math.floor(avatarIndex / AVATARS_PER_PAGE);
   if (page !== avatarPage) changeAvatarPage(page, goingRight ? 1 : -1);
-  try { localStorage.setItem("idk-avatar", String(avatarIndex)); } catch (e) { /* ignore */ }
+  setSaved("idk-avatar", String(avatarIndex));
   playSound("friend");
 }
 
@@ -627,7 +773,7 @@ let playerName = loadName();
 let nameError = "";
 
 function loadName() {
-  try { return cleanName(localStorage.getItem("idk-name") || ""); } catch (e) { return ""; }
+  return cleanName(getSaved("idk-name") || "");
 }
 function cleanName(s) {
   return s.replace(/\s+/g, " ").trim().slice(0, MAX_NAME).trim();
@@ -651,10 +797,32 @@ nameInput.addEventListener("keydown", e => {
 });
 nameInput.addEventListener("input", () => { nameError = ""; });
 
+// The "Let's go!" button under the text box. It's a real button (not drawn on the canvas),
+// so it works with every mouse, finger and keyboard, and IU Arena can find it (data-iu-start).
+const nameGo = document.createElement("button");
+nameGo.type = "button";
+nameGo.textContent = "Let's go!";
+nameGo.dataset.iuStart = "";
+nameGo.style.cssText = "position:fixed;box-sizing:border-box;display:none;cursor:pointer;" +
+  "font-family:'Trebuchet MS',sans-serif;font-weight:bold;color:#fff;background:rgba(255,255,255,0.08);" +
+  "border:2px solid rgba(255,255,255,0.35);border-radius:10px;padding:0;";
+nameGo.addEventListener("pointerenter", () => { nameGo.style.color = COLORS.coin; nameGo.style.borderColor = COLORS.coin; });
+nameGo.addEventListener("pointerleave", () => { nameGo.style.color = "#fff"; nameGo.style.borderColor = "rgba(255,255,255,0.35)"; });
+nameGo.addEventListener("click", () => submitName());
+document.body.appendChild(nameGo);
+
+// No code name yet? Suggest a made-up one (you can type your own instead)
+function suggestName() {
+  const first = ["Agent", "Super", "Turbo", "Cosmic", "Lucky", "Sneaky", "Ninja", "Rocket"];
+  const second = ["Fox", "Cat", "Panda", "Frog", "Crab", "Bunny", "Squid", "Shark", "Owl", "Yak"];
+  const pick = list => list[Math.floor(Math.random() * list.length)];
+  return `${pick(first)} ${pick(second)}`;
+}
+
 function showNamePage() {
   state = "name";
   nameError = "";
-  nameInput.value = playerName;
+  nameInput.value = playerName || suggestName();
   placeNameInput();
   nameInput.focus();
   nameInput.select();
@@ -664,7 +832,7 @@ function submitName() {
   const name = cleanName(nameInput.value);
   if (!name) { nameError = "Type a code name first!"; nameInput.focus(); return; }
   playerName = name;
-  try { localStorage.setItem("idk-name", name); } catch (e) { /* ignore */ }
+  setSaved("idk-name", name);
   state = "menu";
   nameInput.blur();
   placeNameInput();
@@ -675,6 +843,7 @@ function submitName() {
 function placeNameInput() {
   const show = state === "name";
   nameInput.style.display = show ? "block" : "none";
+  nameGo.style.display = show ? "block" : "none";
   if (!show) return;
   const rect = canvas.getBoundingClientRect();
   const scale = rect.width / W;
@@ -685,6 +854,29 @@ function placeNameInput() {
   nameInput.style.left = rect.left + rect.width / 2 - w / 2 + "px";
   nameInput.style.top = rect.top + 290 * scale - h / 2 + "px";
   nameInput.style.fontSize = Math.max(16, 28 * scale) + "px"; // under 16 makes iPhones zoom in
+  // The "Let's go!" button, in the same spot as nameGoButton() on the canvas
+  const b = nameGoButton();
+  const bw = Math.max(160, b.w * scale), bh = Math.max(44, b.h * scale);
+  nameGo.style.width = bw + "px";
+  nameGo.style.height = bh + "px";
+  nameGo.style.left = rect.left + (b.x + b.w / 2) * scale - bw / 2 + "px";
+  nameGo.style.top = rect.top + (b.y + b.h / 2) * scale - bh / 2 + "px";
+  nameGo.style.fontSize = Math.max(16, 28 * scale) + "px";
+}
+
+// When the IU save finishes loading, use it (the game starts before it arrives)
+function applySavedProgress() {
+  best = loadBest();
+  savedLevel = loadLevel();
+  avatarIndex = loadAvatar();
+  avatarPage = Math.floor(avatarIndex / AVATARS_PER_PAGE);
+  muted = loadMuted();
+  scores = loadScores();
+  const name = loadName();
+  if (name) {
+    playerName = name;
+    if (state === "name") nameInput.value = name;
+  }
 }
 
 // ---------- Scoreboard ----------
@@ -697,12 +889,11 @@ let scoreTab = "og"; // "og" or "levels"
 
 function loadScores() {
   try {
-    const s = JSON.parse(localStorage.getItem("idk-scores")) || {};
-    return { og: Array.isArray(s.og) ? s.og : [], levels: Array.isArray(s.levels) ? s.levels : [] };
+    return checkScores(JSON.parse(getSaved("idk-scores")) || {});
   } catch (e) { return { og: [], levels: [] }; }
 }
 function saveScores() {
-  try { localStorage.setItem("idk-scores", JSON.stringify(scores)); } catch (e) { /* ignore */ }
+  setSaved("idk-scores", JSON.stringify(scores));
 }
 function samePlayer(a, b) { return a.toLowerCase() === b.toLowerCase(); }
 
@@ -797,8 +988,8 @@ function bounceOffWalls(e) {
 // Picks a random spot that isn't inside a wall
 function freeSpot(minX, minY, maxX, maxY, margin, okay = () => true) {
   for (let i = 0; i < 80; i++) {
-    const x = minX + Math.random() * (maxX - minX);
-    const y = minY + Math.random() * (maxY - minY);
+    const x = minX + rand() * (maxX - minX);
+    const y = minY + rand() * (maxY - minY);
     if (!hitsWall(x, y, margin) && okay(x, y)) return { x, y };
   }
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
@@ -964,7 +1155,7 @@ function worldChaosIndex(slot) {
 }
 function updateWorldChaos() {
   const every = SETTINGS.chaosEvery * 1000;
-  const now = Date.now();
+  const now = wallMs();
   const slot = Math.floor(now / every);
   chaosTimer = (every - (now % every)) / 1000;
   if (slot === worldSlot) return;
@@ -997,7 +1188,7 @@ function drawOtherPlayers() {
 }
 
 function drawDoors() {
-  const t = performance.now() / 1000;
+  const t = nowMs() / 1000;
   for (const d of doors()) {
     ctx.save();
     ctx.fillStyle = `rgba(163,255,143,${0.35 + Math.sin(t * 4) * 0.15})`;
@@ -1088,7 +1279,7 @@ function chaosIsOn() {
 function triggerChaos() {
   let next;
   do {
-    next = CHAOS_EVENTS[Math.floor(Math.random() * CHAOS_EVENTS.length)];
+    next = CHAOS_EVENTS[Math.floor(rand() * CHAOS_EVENTS.length)];
   } while (CHAOS_EVENTS.length > 1 && next === currentEvent);
 
   applyChaos(next);
@@ -1152,16 +1343,16 @@ function launchConfetti() {
     const x = side === 0 ? 20 : W - 20;
     const aim = side === 0 ? -65 : -115; // degrees: up and in toward the middle
     for (let i = 0; i < 80; i++) {
-      const a = (aim + (Math.random() - 0.5) * 40) * Math.PI / 180;
-      const speed = 450 + Math.random() * 450;
+      const a = (aim + (rand() - 0.5) * 40) * Math.PI / 180;
+      const speed = 450 + rand() * 450;
       confetti.push({
         x, y: H - 10,
         vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
-        w: 6 + Math.random() * 5, h: 3 + Math.random() * 3,
-        rot: Math.random() * Math.PI, spin: (Math.random() - 0.5) * 14,
-        sway: Math.random() * Math.PI * 2,
-        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
-        life: 3 + Math.random(),
+        w: 6 + rand() * 5, h: 3 + rand() * 3,
+        rot: rand() * Math.PI, spin: (rand() - 0.5) * 14,
+        sway: rand() * Math.PI * 2,
+        color: CONFETTI_COLORS[Math.floor(rand() * CONFETTI_COLORS.length)],
+        life: 3 + rand(),
       });
     }
   }
@@ -1219,18 +1410,18 @@ function hurtPlayer() {
 
 // ---------- Spawning ----------
 function edgeSpot(r) {
-  const side = Math.floor(Math.random() * 4);
-  if (side === 0) return { x: Math.random() * W, y: -r };
-  if (side === 1) return { x: W + r, y: Math.random() * H };
-  if (side === 2) return { x: Math.random() * W, y: H + r };
-  return { x: -r, y: Math.random() * H };
+  const side = Math.floor(rand() * 4);
+  if (side === 0) return { x: rand() * W, y: -r };
+  if (side === 1) return { x: W + r, y: rand() * H };
+  if (side === 2) return { x: rand() * W, y: H + r };
+  return { x: -r, y: rand() * H };
 }
 
 function spawnEnemy() {
   const r = SETTINGS.enemySize;
   const { x, y } = edgeSpot(r);
   // Aim roughly at the player
-  const angle = Math.atan2(player.y - y, player.x - x) + (Math.random() - 0.5) * 0.8;
+  const angle = Math.atan2(player.y - y, player.x - x) + (rand() - 0.5) * 0.8;
   const speed = SETTINGS.enemySpeed * (1 + elapsed / SETTINGS.difficultyRamp);
   enemies.push({ x, y, r, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
 }
@@ -1251,8 +1442,8 @@ function spawnCoin() {
 
 function burst(x, y, color, count = 14) {
   for (let i = 0; i < count; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const s = 60 + Math.random() * 200;
+    const a = rand() * Math.PI * 2;
+    const s = 60 + rand() * 200;
     particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.6, color });
   }
 }
@@ -1543,7 +1734,7 @@ function drawConfuseButton() {
   ctx.strokeStyle = ready ? COLORS.hunter : "rgba(232,121,249,0.4)";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  const spin = performance.now() / 300;
+  const spin = nowMs() / 300;
   for (let i = 0; i <= 30; i++) {
     const ang = spin + i * 0.45, rad = i * 0.33;
     const px = cx + Math.cos(ang) * rad, py = cy + Math.sin(ang) * rad;
@@ -1570,7 +1761,7 @@ function drawConfuseSwirl() {
   ctx.strokeStyle = "#f5b8ff";
   ctx.lineWidth = 3;
   ctx.setLineDash([6, 6]);
-  ctx.lineDashOffset = -performance.now() / 20;
+  ctx.lineDashOffset = -nowMs() / 20;
   for (const h of [a, b]) {
     ctx.beginPath();
     ctx.moveTo(player.x, player.y);
@@ -1845,7 +2036,7 @@ function avatarPageButton() {
 function changeAvatarPage(page, dir = 1) {
   page = (page + AVATAR_PAGE_COUNT) % AVATAR_PAGE_COUNT;
   if (page === avatarPage) return;
-  avatarSlide = { from: avatarPage, dir, start: performance.now() };
+  avatarSlide = { from: avatarPage, dir, start: nowMs() };
   avatarPage = page;
   playSound("friend");
 }
@@ -1870,7 +2061,7 @@ function draw() {
   if (state === "levelChoice") return drawLevelChoice();
 
   ctx.save();
-  if (shake > 0) ctx.translate((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+  if (shake > 0) ctx.translate((rand() - 0.5) * 14, (rand() - 0.5) * 14);
   if (mods.upsideDown) { ctx.translate(0, H); ctx.scale(1, -1); }
 
   drawGrid();
@@ -1941,7 +2132,7 @@ function drawLasers() {
       ctx.shadowBlur = 0;
     } else {
       // Faint line, flashing when it's about to switch on
-      const flash = s === "warning" && Math.floor(performance.now() / 90) % 2 === 0;
+      const flash = s === "warning" && Math.floor(nowMs() / 90) % 2 === 0;
       ctx.strokeStyle = flash ? "rgba(255,80,100,0.8)" : "rgba(255,80,100,0.18)";
       ctx.lineWidth = 2;
       ctx.setLineDash([10, 8]);
@@ -1977,7 +2168,7 @@ function drawSpinners() {
 function drawExit() {
   if (!exit) return;
   const open = gems.length === 0;
-  const t = performance.now() / 1000;
+  const t = nowMs() / 1000;
   const r = 28;
   const pulse = 1 + Math.sin(t * 4) * 0.08;
 
@@ -2057,7 +2248,7 @@ function drawPortalLabel() {
 }
 
 function drawGems() {
-  const now = performance.now();
+  const now = nowMs();
   const bob = Math.sin(now / 200) * 3;
   for (let i = 0; i < gems.length; i++) {
     const g = gems[i];
@@ -2118,7 +2309,7 @@ function drawHunters() {
   ctx.fillStyle = COLORS.hunter;
   ctx.shadowColor = COLORS.hunter;
   ctx.shadowBlur = 14;
-  const now = performance.now() / 1000;
+  const now = nowMs() / 1000;
   for (const h of hunters) {
     // Fade out in the last second
     ctx.globalAlpha = Math.min(1, h.life);
@@ -2261,7 +2452,7 @@ function drawAvatar(avatar, s) {
 
 // A gold arrow pointing down (or up, if pointUp is true) that bobs up and down. (x, y) is its middle.
 function drawBouncingArrow(x, y, pointUp = false) {
-  const bob = Math.sin(performance.now() / 180) * 5;
+  const bob = Math.sin(nowMs() / 180) * 5;
   ctx.save();
   ctx.translate(x, y + bob);
   if (pointUp) ctx.scale(1, -1);
@@ -2305,7 +2496,7 @@ function drawAvatarPanel() {
   ctx.clip();
   let progress = 1;
   if (avatarSlide) {
-    progress = Math.min(1, (performance.now() - avatarSlide.start) / 320);
+    progress = Math.min(1, (nowMs() - avatarSlide.start) / 320);
     progress = 1 - Math.pow(1 - progress, 3); // start fast, then ease in
     if (progress >= 1) avatarSlide = null;
   }
@@ -2329,7 +2520,7 @@ function drawAvatarPanel() {
   ctx.stroke();
   text(next.name, btn.x + btn.w / 2 - 10, btn.y + btn.h / 2, 14, COLORS.gem);
   // A bouncing arrow pointing right
-  const nudge = Math.sin(performance.now() / 180) * 3;
+  const nudge = Math.sin(nowMs() / 180) * 3;
   ctx.fillStyle = COLORS.gem;
   ctx.beginPath();
   ctx.moveTo(btn.x + btn.w - 22 + nudge, btn.y + 8);
@@ -2374,7 +2565,7 @@ function drawEnemies() {
 }
 
 function drawCoins() {
-  const pulse = 1 + Math.sin(performance.now() / 150) * 0.15;
+  const pulse = 1 + Math.sin(nowMs() / 150) * 0.15;
   ctx.fillStyle = COLORS.coin;
   for (const c of coins) {
     ctx.globalAlpha = c.life < 2 ? (Math.floor(c.life * 8) % 2 ? 1 : 0.3) : 1;
@@ -2510,7 +2701,7 @@ function drawNamePage() {
   text("I DON'T KNOW", W / 2, 90, 64, COLORS.player);
   text("What's your code name?", W / 2, 180, 34, COLORS.coin);
   text("It goes on the scoreboard. Make one up, don't use your real name!", W / 2, 222, 18);
-  drawSmallButton(nameGoButton(), "Let's go!", 28);
+  // (the "Let's go!" button is the real button nameGo, on top of the canvas)
   if (nameError) text(nameError, W / 2, 445, 22, "#ff8a9d");
 }
 
@@ -2678,14 +2869,229 @@ function drawWon() {
   text("Press SPACE or click for the menu", W / 2, H / 2 + 80, 22);
 }
 
+// ---------- IU Arena: trailer demo ----------
+// Only when Arena's recorder sets globalThis.IUArenaRecording = true before the game starts.
+// The real game plays each shot: the same rules, enemies, coins and screens. Instead of a
+// person, a "pilot" moves the pointer and presses the buttons. The clock counts frames and
+// the dice have a fixed seed, so every recording is exactly the same. Nothing is saved.
+// The shot list is in IU-VIDEO.md.
+const DEMO_FPS = 30, DEMO_BPM = 120;
+const chaosEvent = name => CHAOS_EVENTS.find(e => e.name === name);
+const AVATAR_SQUARE = 0, AVATAR_CRAB = AVATARS.findIndex(a => a.power === "snap");
+const levelNumbered = name => LEVELS.findIndex(l => l.name === name);
+let demoSpot = null; // where the pilot is pointing
+let demoWarming = false; // playing a shot's warm-up (not filmed)
+
+// Steer toward a goal, keeping away from red enemies and purple arrows
+function demoSteer(goal, speed = 420, avoid = 1, margin = 30) {
+  let gx = goal.x, gy = goal.y;
+  if (avoid) {
+    const threats = [...(mods.friendlyEnemies ? [] : enemies), ...hunters.filter(h => !(h.dizzy > 0))];
+    for (const f of threats) {
+      const dx = player.x - f.x, dy = player.y - f.y, d = Math.hypot(dx, dy) || 1;
+      if (d < 140) { const k = (140 - d) / 140 * 170 * avoid; gx += dx / d * k; gy += dy / d * k; }
+    }
+  }
+  gx = Math.max(margin, Math.min(W - margin, gx));
+  gy = Math.max(margin, Math.min(H - margin, gy));
+  if (!demoSpot) demoSpot = { x: player.x, y: player.y };
+  const dx = gx - demoSpot.x, dy = gy - demoSpot.y, d = Math.hypot(dx, dy), max = speed / DEMO_FPS;
+  if (d > max) { demoSpot.x += dx / d * max; demoSpot.y += dy / d * max; } else { demoSpot.x = gx; demoSpot.y = gy; }
+  // The pointer is flipped the same way the game flips it (upside down, flipped controls)
+  let x = demoSpot.x, y = demoSpot.y;
+  if (mods.flipControls) { x = W - x; y = H - y; }
+  if (mods.upsideDown) y = H - y;
+  pointer.x = x; pointer.y = y; pointer.active = true;
+}
+// Wander around the middle (for dodging shots)
+const demoWander = f => ({ x: W / 2 + Math.cos(f / 30 * 0.9) * 190, y: H / 2 + Math.sin(f / 30 * 1.3) * 130 });
+const nearest = (list, from = player) => list.slice().sort((a, b) =>
+  Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
+const beatFrame = beat => Math.round(beat * DEMO_FPS * 60 / DEMO_BPM);
+
+function demoLevel(name, avatar = AVATAR_SQUARE) {
+  avatarIndex = avatar;
+  startLevels(levelNumbered(name));
+  beginLevel();
+}
+function demoEndless(avatar = AVATAR_SQUARE) { avatarIndex = avatar; startEndless(); }
+function demoGemGoal() { return gems.length ? nearest(gems) : exit; }
+// Endless Chaos with a chosen chaos, and the countdown reading what it would in a real game
+function demoChaos(name, secondsLeft = SETTINGS.chaosEvery) {
+  demoEndless();
+  if (name) applyChaos(chaosEvent(name));
+  chaosTimer = secondsLeft;
+}
+// Player World's chaos follows the clock. Set the clock to a moment when the world has this chaos.
+function demoWorldClock(name, secondsIn) {
+  const every = SETTINGS.chaosEvery * 1000;
+  for (let slot = 100000; slot < 100500; slot++) {
+    let i = worldChaosIndex(slot);
+    if (i === worldChaosIndex(slot - 1)) i = (i + 1) % CHAOS_EVENTS.length;
+    if (CHAOS_EVENTS[i].name === name) { demoClock = slot * every + secondsIn * 1000; return; }
+  }
+}
+const snapReach = h => SETTINGS.snapRange + playerSize() / 2 + h.r;
+
+// The shots. warm: seconds played before the shot starts (not filmed), so it opens mid-action.
+const DEMO_SCENES = [
+  { tag: "chaos-swarm", act: 0, beats: 4, cues: [[0, "engine"], [2, "pass"]],
+    action: "Endless Chaos at full speed: Enemy Party! The blue square weaves through a swarm of red enemies.",
+    setup() { demoChaos("Enemy Party!", 8); },
+    warm: 5, steer: f => demoSteer(demoWander(f + 300)) },
+  { tag: "coin-rain", act: 0, beats: 8, cues: [[2, "ring"], [5, "ring"]],
+    action: "Coin Rain! The square dashes from coin to coin, scoring while it dodges enemies.",
+    setup() { demoChaos("Coin Rain!"); },
+    warm: 3, steer: () => demoSteer(coins.length ? nearest(coins) : demoWander(0), 480, 0.7) },
+  { tag: "upside-down", act: 1, beats: 8, cues: [[2, "switch"], [6, "skid"]],
+    action: "The countdown hits zero and the rules change: the whole world flips upside down, and the square keeps dodging.",
+    // The countdown runs out on beat 2, and this time the chaos it picks is Upside Down World
+    setup() { demoChaos(null, 4 + 1.05); },
+    warm: 4, steer: f => {
+      if (f === beatFrame(2)) { applyChaos(chaosEvent("Upside Down World!")); chaosTimer = SETTINGS.chaosEvery; }
+      demoSteer(demoWander(f));
+    } },
+  { tag: "crab-snap", act: 1, beats: 8, cues: [[2, "blade"], [5, "blade"]],
+    action: "Playing as the Crab on Pack Hunt: purple arrows hunt it down, and SNAP, its claws knock them away.",
+    setup() { demoLevel("Pack Hunt", AVATAR_CRAB); },
+    warm: 12, ready: () => hunters.length >= 2 && nearest(hunters) && Math.hypot(nearest(hunters).x - player.x, nearest(hunters).y - player.y) < 260,
+    steer: f => {
+      // Walk up to the nearest arrow, but stay just inside claw reach, then snap on the beat
+      const h = nearest(hunters);
+      if (h) {
+        const d = Math.hypot(h.x - player.x, h.y - player.y) || 1, keep = snapReach(h) * 0.6;
+        demoSteer({ x: h.x + (player.x - h.x) / d * keep, y: h.y + (player.y - h.y) / d * keep }, 420, 0);
+      } else demoSteer(demoWander(f));
+      if (!demoWarming && (f === beatFrame(2) || f === beatFrame(5))) trySnap();
+    } },
+  { tag: "confuse-bonk", act: 2, beats: 8, cues: [[1, "switch"], [2, "hit"]],
+    action: "Pack Hunt: two purple arrows close in. Confuse! They forget the player, charge at each other and BONK.",
+    setup() { demoLevel("Pack Hunt"); },
+    warm: 6, ready: () => hunters.length >= 2,
+    steer: f => { if (f === beatFrame(1)) confuseArrows(); demoSteer(demoWander(f)); } },
+  { tag: "world-door", act: 2, beats: 8, cues: [[4, "pass"]],
+    action: "Player World, during Giant You!: the big square crosses The Plaza and walks through the glowing door into the Lava Room.",
+    setup() { demoWorldClock("Giant You!", 1); avatarIndex = AVATAR_SQUARE; startWorld(); player.x = 180; },
+    warm: 1, steer: f => room.col === 1
+      ? demoSteer(f < beatFrame(1) ? { x: 300, y: H / 2 } : { x: W + 20, y: H / 2 }, 300, 0.3, -40)
+      : demoSteer(demoWander(f), 300) },
+  { tag: "gem-dash", act: 3, beats: 10, cues: [[1, "ring"], [3, "ring"], [4, "ring"], [7, "finish"]],
+    action: "Levels mode, Gem Hunt: the square races from gem to gem, the portal opens, it dives in: LEVEL COMPLETE, with a confetti blast.",
+    setup() { demoLevel("Gem Hunt"); },
+    warm: 0, steer: () => demoSteer(demoGemGoal(), 520, 0.5) },
+];
+
+function startDemoRecorder() {
+  muted = true;
+  playerName = "Demo";
+  const out = document.createElement("canvas");
+  out.width = 1280; out.height = 720;
+  const octx = out.getContext("2d");
+  let cur = null; // the shot being filmed: { index, frame }
+
+  // Set up a shot from scratch: the same seed and clock every time
+  function setupScene(index) {
+    const scene = DEMO_SCENES[index];
+    demoDice = seededDice(1000 + index * 7919);
+    demoClock = 1e9 + index * 1e6;
+    for (const k in keys) keys[k] = false;
+    pointer.active = false;
+    demoSpot = null;
+    paused = false;
+    confetti = [];
+    scene.setup();
+    // Play the warm-up (not filmed). The pilot can't lose a life here.
+    // Warm-up frames count up to 0 from below, so "on beat 2" only happens on film.
+    const most = Math.round((scene.warm || 0) * DEMO_FPS);
+    demoWarming = true;
+    for (let k = 0; k < most && !(scene.ready && k > DEMO_FPS && scene.ready()); k++) {
+      invincible = Math.max(invincible, 0.2);
+      tick(scene, k - most);
+    }
+    demoWarming = false;
+    demoSpot = demoSpot || { x: player.x, y: player.y };
+    cur = { index, frame: -1 };
+  }
+  function tick(scene, f) {
+    demoClock += 1000 / DEMO_FPS;
+    if (state === "play") scene.steer(f);
+    update(1 / DEMO_FPS);
+  }
+
+  globalThis.IUArenaDemo = {
+    bpm: DEMO_BPM,
+    music: "Upbeat chiptune-pop instrumental at 120 BPM: bouncy square-wave lead, punchy drums and bass. " +
+           "Starts at full energy, gets wobbly and playful when the rules flip, builds up through the gem dash " +
+           "and ends on a big bright party-popper chord.",
+    scenes: DEMO_SCENES.map(s => ({ tag: s.tag, act: s.act, beats: s.beats, action: s.action, cues: s.cues })),
+    async draw(sceneIndex, frameIndex, frameCount) {
+      const scene = DEMO_SCENES[sceneIndex];
+      if (!scene) throw new Error("no such scene");
+      // Frames come in order. If not (or it's a new shot), replay the shot from its start.
+      if (!cur || cur.index !== sceneIndex || frameIndex <= cur.frame) setupScene(sceneIndex);
+      while (cur.frame < frameIndex) { cur.frame++; tick(scene, cur.frame); }
+      draw();
+      // The game is 4:3; the film is 16:9. Put the game in the middle, on the game's dark color.
+      octx.fillStyle = "#0b0a12";
+      octx.fillRect(0, 0, 1280, 720);
+      octx.drawImage(canvas, 160, 0, 960, 720);
+      return out;
+    },
+  };
+}
+
+// ---------- IU Arena: playing or not ----------
+// Arena counts play time while this says "true": playing and not paused.
+// Menus, the name page, pause and the end screens are "false".
+let playingFlag = null;
+function updatePlayingFlag() {
+  const playing = state === "play" && !paused;
+  if (playing === playingFlag) return;
+  playingFlag = playing;
+  document.documentElement.dataset.iuPlaying = String(playing);
+}
+
+// ---------- IU Arena: test hooks ----------
+// Arena calls these to check the game reacts and saves. They only look at the real game.
+function progressText() {
+  return `level ${savedLevel + 1}, best ${best}, avatar ${avatarIndex}`;
+}
+globalThis.IUArenaTest = {
+  // Which screen you're on (and the avatar picked on the menu): changes when you press things
+  state() { return `${state}${paused ? " paused" : ""} ${mode} avatar ${avatarIndex}`; },
+  // Save the progress now, and say what was saved
+  // (Off Arena every change is already saved the moment it happens.)
+  // Only what this tab really changed is written, so an old tab can't undo newer progress.
+  async save() {
+    if (!iu) return progressText();
+    await saveReady;
+    const revBefore = arenaSave.rev;
+    await writeArenaSave();
+    while (arenaSave.writing) await arenaSave.writing; // and any save that was already on its way
+    // Wait for IU to say the save arrived
+    for (let i = 0; i < 50 && typeof iu.on === "function" && arenaSave.rev === revBefore; i++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return progressText();
+  },
+  // The progress the game has loaded (a fresh window should show the same as the last save)
+  async progress() { await saveReady; return progressText(); },
+};
+
 // ---------- Main loop ----------
-showNamePage(); // the game opens on the code name page
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   update(dt);
   draw();
+  updatePlayingFlag();
   requestAnimationFrame(loop);
 }
-requestAnimationFrame(loop);
+if (recording) {
+  startDemoRecorder(); // Arena's trailer recorder drives the game itself, frame by frame
+} else {
+  showNamePage(); // the game opens on the code name page
+  updatePlayingFlag();
+  requestAnimationFrame(loop);
+}

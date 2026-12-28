@@ -1,0 +1,12 @@
+{
+  "name": "i-dont-know-arena-tests",
+  "private": true,
+  "description": "Tests for the IU Arena build of I Don't Know. Not part of the game.",
+  "type": "module",
+  "scripts": {
+    "test": "node ../tools/build-arena.mjs && node arena-tests.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

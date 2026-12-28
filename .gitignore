@@ -1,0 +1,9 @@
+# Test tools and results (not part of the game)
+tests/node_modules/
+tests/results/
+tests/package-lock.json
+
+# Demo recordings and videos stay out of Git
+*.mp4
+*.webm
+*.mov
