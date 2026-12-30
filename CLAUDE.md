@@ -25,7 +25,8 @@ npm test                          # rebuilds arena/ and I-Dont-Know-Game.html, t
 ```
 
 A plain push without rebuilding leaves an **old** `arena/game.js` on Arena and an old offline copy.
-The tests catch it ("arena/game.js is out of date"). Commit the rebuilt `arena/` and `I-Dont-Know-Game.html`
+Nothing on GitHub checks this. `npm test` rebuilds them for you; `node arena-tests.mjs` alone only reports
+"arena/game.js is out of date". Commit the rebuilt `arena/` and `I-Dont-Know-Game.html`
 together with the change. Never edit `arena/` by hand.
 
 What the tests cover, and what they can't (real IU accounts, real Arena storage and its `saved` events
