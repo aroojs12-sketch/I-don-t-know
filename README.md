@@ -16,6 +16,12 @@ You are a blue square with a **?** on it. Dodge the red enemies, grab the yellow
 
 Nothing needs to be installed. You can also open `i-dont-know/index.html`, but it needs `game.js` in the same folder.
 
+## Languages
+
+The game speaks **English, Русский, العربية and Español**. Click the **Language** button at the top left of the menu, or on the pause screen (or press **L** there). The words change right away and your game carries on.
+
+**Auto** follows the language of IU Arena, or of your browser everywhere else. If you pick a language yourself, the game remembers it separately from your progress.
+
 ## Player World
 
 **3. Player World** plays like Endless Chaos, but the world is a 3 × 3 grid of 9 rooms, each with its own name, color and walls. Walk into a glowing green **door** at the edge of the screen to go to the room next door. The name of that room is written beside the door, and a little map in the bottom right shows where you are. Each room starts without enemies or coins, and you get a moment of safety when you walk in.
@@ -96,6 +102,7 @@ Levels mode has things you won't find in Endless Chaos:
 | Snap claws (crab only) | Space | Click or tap the game |
 | Pause / continue | P (Space or Enter also continue) | Click the pause button at the top, or **Continue** |
 | Back to the menu | Esc | |
+| Change the language (menu or pause) | L, then 1 to 5 | Click the **Language** button |
 | Sound on / off | M | |
 
 The game also pauses by itself if you switch to another tab or window. After you continue, your avatar waits until you move the mouse, so it doesn't jump to where you clicked.
@@ -140,11 +147,13 @@ Open `i-dont-know/game.js` in any text editor. At the top you'll find:
 - **`WALLS`**, **`LASERS`** and **`SPINNERS`**: the shapes used by levels. Add your own layouts here.
 - **`WORLDS`**: every world and its levels. Each level has a name, the task text, a goal (coins, gems, hugs, survive or points) and extras like a time limit, lives, enemy speed, hunters, walls, lasers and spinners. The comment above the list explains each one. Copy a level to add your own.
 
+- **`TEXTS`**: every word in the game, in all 4 languages. English names, tasks and hints come from the lists above; their translations are found by the English words. If you rename or add something, add its line to `es`, `ru` and `ar` too. The tests tell you which ones are missing.
+
 `I-Dont-Know-Game.html` is a copy of `i-dont-know/index.html` and `i-dont-know/game.js` combined into one file. It's rebuilt by the release command below.
 
 ## IU Arena
 
-I Don't Know is also on IU Arena. It's the same game, built from the same `i-dont-know/game.js` into the `arena/` folder (Arena opens `arena/index.html`). On Arena your progress (level, best score, avatar, code name, scoreboard) is saved to your IU account instead of the browser. The trailer plan is in [IU-VIDEO.md](IU-VIDEO.md).
+I Don't Know is also on IU Arena. It's the same game, built from the same `i-dont-know/game.js` into the `arena/` folder (Arena opens `arena/index.html`). On Arena your progress (level, best score, avatar, scoreboard) is saved to your IU account instead of the browser. Your IU nickname is shown, so there's no code name to type. The trailer plan is in [IU-VIDEO.md](IU-VIDEO.md).
 
 **After changing the game, run this before pushing.** It rebuilds `arena/` and `I-Dont-Know-Game.html`, then tests both versions:
 

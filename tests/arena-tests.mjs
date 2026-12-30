@@ -193,7 +193,8 @@ async function pointAt(page, gx, gy) {
   await page.mouse.move(box.x + gx * box.width / 800, box.y + gy * box.height / 600, { steps: 4 });
 }
 async function goPastName(page, touch, name = "Test Pilot") {
-  await page.locator("input").fill(name);
+  // In Arena there's no name to type: the IU nickname shows instead
+  if (await page.locator("input").isVisible()) await page.locator("input").fill(name);
   const go = page.locator("[data-iu-start]");
   const b = await go.boundingBox();
   if (touch) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); else await go.click();
@@ -230,11 +231,11 @@ async function arenaContext(browser, account, opts = {}) {
     acc.store.set(key, value);
     return acc.writes;
   });
-  await ctx.addInitScript(({ recordingFlag, playerId }) => {
+  await ctx.addInitScript(({ recordingFlag, playerId, nickname }) => {
     if (recordingFlag) globalThis.IUArenaRecording = true;
     const handlers = {};
     globalThis.IUArena = {
-      gameId: "test-game", playerId,
+      gameId: "test-game", playerId, playerName: nickname, language: "en",
       storage: {
         getItem: async key => { await new Promise(r => setTimeout(r, 80)); return window.__iuStore("get", key); },
         setItem: async (key, value) => {
@@ -245,7 +246,7 @@ async function arenaContext(browser, account, opts = {}) {
       },
       on(name, fn) { (handlers[name] = handlers[name] || []).push(fn); },
     };
-  }, { recordingFlag: !!opts.recording, playerId: account });
+  }, { recordingFlag: !!opts.recording, playerId: account, nickname: opts.nickname });
   return { ctx, acc, issues };
 }
 
@@ -397,7 +398,7 @@ try {
 
   // ---------- Saves (simulated IUArena) ----------
   await test("saves, simulated IUArena: account A progress, fresh window, another device", async () => {
-    const A = await arenaContext(browser, "player-A");
+    const A = await arenaContext(browser, "player-A", { nickname: "Nick One" });
     let page = await A.ctx.newPage();
     await page.goto(ARENA);
     await page.waitForFunction(() => document.querySelector("[data-iu-start]"));
@@ -413,24 +414,25 @@ try {
     if (await playLevelWithMouse(page) !== "levelDone") throw new Error("couldn't finish level 1");
     const saved = await page.evaluate(() => globalThis.IUArenaTest.save());
     const stored = JSON.parse(A.acc.store.get("progress.v1"));
-    if (stored.v !== 1 || stored.level !== 1 || stored.avatar !== 2 || stored.name !== "Player A") throw new Error("checkpoint wrong: " + JSON.stringify(stored));
+    if (stored.v !== 1 || stored.level !== 1 || stored.avatar !== 2 || JSON.stringify(stored).includes("Nick One")) throw new Error("checkpoint wrong: " + JSON.stringify(stored));
     await page.close();
     // A fresh window, before any input, shows the same checkpoint
     page = await A.ctx.newPage();
     await page.goto(ARENA);
     const again = await page.evaluate(() => globalThis.IUArenaTest.progress());
     if (again !== saved) throw new Error(`fresh window: ${again}, saved: ${saved}`);
-    const nameShown = await page.locator("input").inputValue();
-    if (nameShown !== "Player A") throw new Error("code name not restored: " + nameShown);
+    const label = p => p.locator("#game").getAttribute("aria-label");
+    if (!(await label(page)).includes("Playing as Nick One") || await page.locator("input").isVisible()) throw new Error("IU nickname not shown: " + await label(page));
     await A.ctx.close();
-    // "Another device": a brand-new browser, same account
-    const A2 = await arenaContext(browser, "player-A");
+    // "Another device": a brand-new browser, same account, and the player renamed their IU profile
+    const A2 = await arenaContext(browser, "player-A", { nickname: "Nick Two" });
     const p2 = await A2.ctx.newPage();
     await p2.goto(ARENA);
     const other = await p2.evaluate(() => globalThis.IUArenaTest.progress());
     if (other !== saved) throw new Error(`other device: ${other}, saved: ${saved}`);
+    await p2.waitForFunction(() => /Playing as Nick Two/.test(document.getElementById("game").getAttribute("aria-label")));
     await A2.ctx.close();
-    return `saved "${saved}", same in a fresh window and on another device`;
+    return `saved "${saved}", same in a fresh window and on another device; renaming the IU profile keeps it`;
   }, 90000);
 
   await test("saves, simulated IUArena: account B only sees its own progress", async () => {
@@ -438,11 +440,12 @@ try {
     const page = await B.ctx.newPage();
     await page.goto(ARENA);
     const p = await page.evaluate(() => globalThis.IUArenaTest.progress());
-    const name = await page.locator("input").inputValue();
-    if (p !== "level 1, best 0, avatar 0" || name === "Player A") throw new Error(`B sees ${p}, name ${name}`);
+    await page.waitForFunction(() => document.getElementById("game").getAttribute("aria-label"));
+    const name = await page.locator("#game").getAttribute("aria-label");
+    if (p !== "level 1, best 0, avatar 0" || !name.includes("Playing as Player")) throw new Error(`B sees ${p}, name ${name}`);
     if (B.acc.store.size !== 0) throw new Error("B's storage isn't empty before B plays");
     await B.ctx.close();
-    return `B: ${p}, its own suggested name "${name}"`;
+    return `B: ${p}, no IU nickname, so it says "Player"`;
   });
 
   await test("saves, simulated IUArena: an old tab can't wipe out newer progress", async () => {
@@ -471,8 +474,8 @@ try {
     if (stored.level !== 2) throw new Error("the old tab wiped out level progress: " + JSON.stringify(stored));
     // No double rewards: two tabs saving the same player still means one scoreboard entry
     // (a level only gets a time there if it was finished with no hits)
-    const mine = stored.scores.levels.filter(e => e.name === "Player A");
-    if (mine.length > 1) throw new Error(`Player A is on the scoreboard ${mine.length} times`);
+    const mine = stored.scores.levels.filter(e => e.name === "Player");
+    if (mine.length > 1) throw new Error(`the player is on the scoreboard ${mine.length} times`);
     const timed = mine.length ? Object.keys(mine[0].times).map(Number) : [];
     if (timed.some(i => i > stored.level)) throw new Error(`a level that wasn't reached has a time: ${JSON.stringify(mine[0].times)}`);
     // And a reload doesn't add anything

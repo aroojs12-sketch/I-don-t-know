@@ -26,12 +26,15 @@ const game = readFileSync(join(SRC, "game.js"), "utf8");
 const style = page.match(/<style>([\s\S]*?)<\/style>/);
 if (!style) throw new Error("i-dont-know/index.html has no <style> block");
 const title = (page.match(/<title>([\s\S]*?)<\/title>/) || [, "I Don't Know"])[1];
+// The game's titles for Arena's catalogue, in English, Russian and Arabic
+const titles = [...page.matchAll(/<meta name="iu:title:[a-z]+" content="[^"]*">/g)].map(m => "  " + m[0]).join("\n");
 const canvas = page.match(/<canvas[^>]*><\/canvas>/);
 if (!canvas) throw new Error("i-dont-know/index.html has no <canvas>");
 
 const arenaPage = `<!DOCTYPE html>
 <html lang="en">
 <head>
+${titles}
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${title}</title>
@@ -96,6 +99,11 @@ for (const f of files.filter(f => /\.(html|css)$/.test(f))) {
 }
 const arenaHtml = readFileSync(join(OUT, "index.html"), "utf8");
 if (!/<script src="game\.js"><\/script>\s*<\/body>/.test(arenaHtml)) problems.push("index.html must end its body with <script src=\"game.js\"></script>");
+
+for (const code of ["en", "ru", "ar"]) {
+  const m = arenaHtml.match(new RegExp(`<meta name="iu:title:${code}" content="([^"]*)">`));
+  if (!m || [...m[1]].length < 2 || [...m[1]].length > 54) problems.push(`index.html needs an iu:title:${code} of 2 to 54 characters`);
+}
 
 if (problems.length) {
   console.error("Arena build has problems:\n  " + problems.join("\n  "));
