@@ -1,8 +1,8 @@
 # Notes for AI sessions working on this repo
 
-Two browser games, hosted on GitHub Pages from `main`:
+A browser game, hosted on GitHub Pages from `main`:
 
-- `foxfire/` — Foxfire (3D). `Foxfire.html` is an offline copy (index.html + game.js in one file).
+- Foxfire is NOT here any more. It has its own repo (aroojs12-sketch/Foxfire, live at https://aroojs12-sketch.github.io/Foxfire/).
 - `i-dont-know/` — I Don't Know: Random Chaos (2D canvas). **This one is also on IU Arena.**
 - `index.html` at the root is the "Pick a game" page. `game.js` at the root is only a redirect for old cached pages.
 
